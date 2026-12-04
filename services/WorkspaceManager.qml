@@ -159,6 +159,18 @@ Singleton {
             }
         }
 
+        // Touchpad horizontal workspace swipe gesture
+        const unset3 = `hl.gesture({ fingers = 3, direction = "horizontal", action = "unset" })`;
+        const unset4 = `hl.gesture({ fingers = 4, direction = "horizontal", action = "unset" })`;
+        batch.push(`eval ${unset3}`, `eval ${unset4}`);
+        luaLines.push("", "-- Touchpad workspace swipe gesture", unset3, unset4);
+        if (gestureSwipe) {
+            const fingers = gestureFingers === 3 ? 3 : 4;
+            const swipeRule = `hl.gesture({ fingers = ${fingers}, direction = "horizontal", action = "workspace" })`;
+            batch.push(`eval ${swipeRule}`);
+            luaLines.push(swipeRule);
+        }
+
         if (batch.length > 0 && Hypr.extras) {
             Hypr.extras.batchMessage(batch);
         }

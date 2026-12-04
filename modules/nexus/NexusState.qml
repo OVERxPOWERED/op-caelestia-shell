@@ -20,6 +20,8 @@ QtObject {
     property string selectedNetworkSsid
     property string selectedEthernetInterface
     property bool networkDetailsFromSaved
+    property string prefillNetworkSsid
+    property bool prefillNetworkHidden: true
 
     signal close
     signal focusSearch

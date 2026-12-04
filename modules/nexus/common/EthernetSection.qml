@@ -170,19 +170,6 @@ ColumnLayout {
                     implicitWidth: ethRow.isConnected && root?.cappedWidth > Tokens.sizes.nexus.networkShowEthDetailWidth ? ethDetailRow.implicitWidth : 0
                     implicitHeight: ethDetailRow.implicitHeight
 
-                    onVisibleChanged: {
-                        if (visible) {
-                            ethIpAddr.value = ethRow.details?.ipAddress ?? "";
-                            ethDns.value = ethRow.details?.dns[0] ?? "";
-                        }
-                    }
-                    Component.onCompleted: {
-                        if (visible) {
-                            ethIpAddr.value = ethRow.details?.ipAddress ?? "";
-                            ethDns.value = ethRow.details?.dns[0] ?? "";
-                        }
-                    }
-
                     Behavior on opacity {
                         Anim {
                             type: Anim.DefaultEffects
@@ -199,12 +186,14 @@ ColumnLayout {
                             id: ethIpAddr
 
                             label: Tr.tr("Local IP Address")
+                            value: ethRow.details?.ipAddress ?? ""
                         }
 
                         EthDetail {
                             id: ethDns
 
                             label: Tr.tr("Primary DNS")
+                            value: ethRow.details?.dns?.[0] ?? ""
                         }
                     }
                 }

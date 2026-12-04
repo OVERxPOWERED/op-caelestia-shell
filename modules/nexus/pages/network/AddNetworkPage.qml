@@ -17,6 +17,7 @@ PageBase {
     // Security model: index 0 = none, 1 = WPA/WPA2/WPA3 personal.
     readonly property bool secured: securitySelect.active !== noneItem
     property bool connecting: false
+    property bool submitted: false
     property bool failed: false
     property bool success: false
 
@@ -34,21 +35,30 @@ PageBase {
         }
 
         root.failed = false;
+        root.submitted = true;
         root.connecting = true;
 
-        Nmcli.addHiddenNetwork(ssid, root.secured ? passwordField.text : "", root.secured ? "wpa" : "none", hiddenToggle.checked, result => {
+        const onResult = result => {
             root.connecting = false;
             if (result && result.success) {
                 root.success = true;
+                root.nState.prefillNetworkSsid = "";
+                root.nState.prefillNetworkHidden = true;
                 root.nState.closeSubPage();
             } else {
                 root.failed = true;
                 if (root.secured)
                     passwordField.isError = true;
                 // Clean up the half-created profile so a retry starts fresh.
-                Nmcli.forgetNetwork(ssid);
+                if (hiddenToggle.checked)
+                    Nmcli.forgetNetwork(ssid);
             }
-        });
+        };
+
+        if (hiddenToggle.checked)
+            Nmcli.addHiddenNetwork(ssid, root.secured ? passwordField.text : "", root.secured ? "wpa" : "none", true, onResult);
+        else
+            Nmcli.connectToNetwork(ssid, root.secured ? passwordField.text : "", "", onResult);
     }
 
     title: Tr.tr("Add network")
@@ -62,15 +72,23 @@ PageBase {
 
         Connections {
             function onSubPageClosed(): void {
-                if (root.success)
-                    return;
-
                 const ssid = ssidField.text.trim();
-                if (ssid)
+                if (root.submitted && root.connecting && !root.success && hiddenToggle.checked && ssid)
                     Nmcli.forgetNetwork(ssid);
+                root.nState.prefillNetworkSsid = "";
+                root.nState.prefillNetworkHidden = true;
             }
 
             target: root.nState
+        }
+
+        Component.onCompleted: {
+            if (root.nState.prefillNetworkSsid) {
+                ssidField.text = root.nState.prefillNetworkSsid;
+                hiddenToggle.checked = root.nState.prefillNetworkHidden;
+                if (root.secured)
+                    passwordField.forceActiveFocus();
+            }
         }
 
         StyledText {

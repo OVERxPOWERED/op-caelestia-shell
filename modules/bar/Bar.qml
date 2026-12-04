@@ -83,15 +83,17 @@ ColumnLayout {
             const specialWs = mon?.lastIpcObject?.specialWorkspace?.name;
             if (specialWs?.length > 0)
                 Hypr.dispatch(Hypr.usingLua ? `hl.dsp.workspace.toggle_special("${specialWs.slice(8)}")` : `togglespecialworkspace ${specialWs.slice(8)}`);
-            else if (angleDelta.y < 0 || (mon?.activeWorkspace?.id ?? 0) > 1)
-                Hypr.dispatch(Hypr.usingLua ? `hl.dsp.focus({ workspace = "r${angleDelta.y > 0 ? "-" : "+"}1" })` : `workspace r${angleDelta.y > 0 ? "-" : "+"}1`);
+            else if (angleDelta.y < 0 || (mon?.activeWorkspace?.id ?? 0) > 1) {
+                const target = angleDelta.y > 0 ? WorkspaceManager.getPrevNavTarget() : WorkspaceManager.getNextNavTarget();
+                Hypr.dispatch(Hypr.usingLua ? `hl.dsp.focus({ workspace = "${target}" })` : `workspace ${target}`);
+            }
         } else if (y < screen.height / 2 && Config.bar.scrollActions.volume) {
             // Volume scroll on top half
             if (angleDelta.y > 0)
                 Audio.incrementVolume();
             else if (angleDelta.y < 0)
                 Audio.decrementVolume();
-        } else if (Config.bar.scrollActions.brightness) {
+        } else if (y >= screen.height / 2 && Config.bar.scrollActions.brightness) {
             // Brightness scroll on bottom half
             const monitor = Brightness.getMonitorForScreen(screen);
             if (monitor) {

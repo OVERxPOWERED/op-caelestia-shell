@@ -84,7 +84,7 @@ PageBase {
                     id: secureFilter
 
                     function internalFilter(ap: Nmcli.AccessPoint): bool {
-                        return ap.security !== "none";
+                        return ap.isSecure && ap.security !== "--" && ap.security.toLowerCase() !== "none";
                     }
 
                     text: Tr.trCtx("Secured", "network filter")

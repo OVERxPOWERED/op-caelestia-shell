@@ -529,11 +529,13 @@ Item {
 
         ListView {
             id: listView
-            width: count * root.itemSize + Math.max(0, count - 1) * Tokens.spacing.medium
+            readonly property int visibleSlots: Math.min(count, Math.max(1, Config.dock.maxSlots))
+            width: visibleSlots * root.itemSize + Math.max(0, visibleSlots - 1) * Tokens.spacing.medium
             height: root.itemSize
             orientation: ListView.Horizontal
             spacing: Tokens.spacing.medium
-            interactive: false
+            interactive: count > Config.dock.maxSlots
+            clip: count > Config.dock.maxSlots
 
             displaced: Transition {
                 Anim { properties: "x,y" }

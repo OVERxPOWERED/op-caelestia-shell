@@ -19,9 +19,34 @@ Singleton {
     property var eventsMap: ({})
     property date lastSyncTime: new Date(0)
     property int syncInterval: 1800 // 30 minutes in seconds
+    property bool _settingsLoaded: false
     property string statusMessage: ""
 
     readonly property string scriptPath: `${Quickshell.shellDir}/utils/scripts/gcal_sync.py`
+
+    onSyncIntervalChanged: {
+        if (_settingsLoaded) {
+            calendarSettingsFile.setText(JSON.stringify({
+                syncInterval: root.syncInterval
+            }, null, 2));
+        }
+    }
+
+    FileView {
+        id: calendarSettingsFile
+
+        path: `${Paths.state}/calendar-settings.json`
+        printErrors: false
+        onLoaded: {
+            try {
+                const data = JSON.parse(text());
+                if (data && typeof data.syncInterval === "number" && data.syncInterval >= 300)
+                    root.syncInterval = Math.round(data.syncInterval);
+            } catch (e) {}
+            root._settingsLoaded = true;
+        }
+        onLoadFailed: root._settingsLoaded = true
+    }
 
     function dateToKey(d: date): string {
         if (!d) return "";

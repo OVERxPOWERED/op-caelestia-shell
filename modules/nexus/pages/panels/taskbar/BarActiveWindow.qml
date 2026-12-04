@@ -31,16 +31,17 @@ PageBase {
         }
 
         ToggleRow {
-            text: Tr.tr("Show on hover")
-            subtext: Tr.tr("Only show the active window title while hovering")
+            text: Tr.tr("Popout on hover")
+            subtext: Tr.tr("Open the active window popout on hover instead of click")
+            disabled: !Config.bar.popouts.activeWindow
             checked: Config.bar.activeWindow.showOnHover
             onToggled: GlobalConfig.bar.activeWindow.showOnHover = checked
         }
 
         ToggleRow {
             last: true
-            text: Tr.tr("Popout on hover")
-            subtext: Tr.tr("Show a window details popout when hovering")
+            text: Tr.tr("Enable popout")
+            subtext: Tr.tr("Show a window details popout when interacting with the active window")
             checked: Config.bar.popouts.activeWindow
             onToggled: GlobalConfig.bar.popouts.activeWindow = checked
         }

@@ -130,9 +130,31 @@ Singleton {
         routingStorage.setText(JSON.stringify(data, null, 2));
     }
 
+    property bool _autoSelectCombined: false
+    property var _trimsRestored: ({})
+
+    function applySavedSinkTrims(): void {
+        if (!combinedSinkEnabled || !routingStateLoaded)
+            return;
+        for (const s of sinks) {
+            if (!s?.ready || !s?.audio || s.name === combinedModuleName)
+                continue;
+            if (!combinedSinkMembers.includes(s.name))
+                continue;
+            if (_trimsRestored[s.name])
+                continue;
+            const saved = sinkVolumeTrims[s.name];
+            if (typeof saved === "number" && !isNaN(saved)) {
+                s.audio.volume = Math.max(0, Math.min(GlobalConfig.services.maxVolume, saved));
+            }
+            _trimsRestored[s.name] = true;
+        }
+    }
+
     function rebuildCombinedSink(): void {
+        const unloadCmd = "for id in $(pactl list short modules 2>/dev/null | grep module-combine-sink | awk '{print $1}'); do pactl unload-module \"$id\" 2>/dev/null || true; done";
         if (!combinedSinkEnabled) {
-            const unloadCmd = "for id in $(pactl list short modules 2>/dev/null | grep module-combine-sink | awk '{print $1}'); do pactl unload-module \"$id\" 2>/dev/null || true; done";
+            _autoSelectCombined = false;
             audioCmdProc.exec(["sh", "-c", unloadCmd]);
             return;
         }
@@ -145,9 +167,14 @@ Singleton {
         }
 
         if (activeMembers.length >= 2) {
+            _autoSelectCombined = true;
+            applySavedSinkTrims();
             const slavesStr = activeMembers.join(",");
-            const cmd = `for id in $(pactl list short modules 2>/dev/null | grep module-combine-sink | awk '{print $1}'); do pactl unload-module "$id" 2>/dev/null || true; done; pactl load-module module-combine-sink sink_name=${combinedModuleName} slaves=${slavesStr} sink_properties=device.description="Combined\\ Output"`;
+            const cmd = `${unloadCmd}; pactl load-module module-combine-sink sink_name=${combinedModuleName} slaves=${slavesStr} sink_properties=device.description="Combined\\ Output"`;
             audioCmdProc.exec(["sh", "-c", cmd]);
+        } else {
+            _autoSelectCombined = false;
+            audioCmdProc.exec(["sh", "-c", unloadCmd]);
         }
     }
 
@@ -409,10 +436,13 @@ Singleton {
             metaProc.exec(["pw-metadata", "-n", "default"]);
 
         if (root.combinedSinkEnabled && root.routingStateLoaded) {
+            root.applySavedSinkTrims();
             const comb = newSinks.find(s => s && s.name === root.combinedModuleName);
-            if (comb && root.sink?.name !== root.combinedModuleName) {
-                root.setAudioSink(comb);
-            } else if (!comb) {
+            if (comb && root._autoSelectCombined) {
+                root._autoSelectCombined = false;
+                if (root.sink?.name !== root.combinedModuleName)
+                    root.setAudioSink(comb);
+            } else if (!comb && root._autoSelectCombined) {
                 root.rebuildCombinedSink();
             }
         }

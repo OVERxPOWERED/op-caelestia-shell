@@ -359,6 +359,7 @@ Item {
                 spacing: Tokens.spacing.medium
 
                 TextButton {
+                    visible: root.requestType !== "display"
                     Layout.fillWidth: true
                     Layout.minimumHeight: Tokens.font.body.medium.pointSize + Tokens.padding.medium * 2
                     inactiveColour: Colours.palette.m3secondaryContainer
@@ -409,7 +410,7 @@ Item {
                                 BtAgent.sendPin(inputLoader.item.inputBuffer);
                             break;
                         case "display":
-                            BtAgent.reject();
+                            BtAgent.resetState();
                             break;
                         }
                     }

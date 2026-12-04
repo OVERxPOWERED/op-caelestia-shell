@@ -1413,7 +1413,8 @@ Singleton {
                 return;
             }
             // Only reactivate if connection is currently active.
-            const isActive = root.ethernetDevices.some(d => d.connection === connectionName && d.connected);
+            const isActive = root.ethernetDevices.some(d => d.connection === connectionName && d.connected)
+                || (root.active !== null && root.active.ssid === connectionName);
             if (isActive) {
                 executeCommand([root.nmcliCommandConnection, "up", connectionName], upResult => {
                     Qt.callLater(() => {

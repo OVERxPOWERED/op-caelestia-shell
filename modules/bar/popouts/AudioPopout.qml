@@ -41,11 +41,27 @@ ColumnLayout {
         id: sources
     }
 
-    StyledText {
+    RowLayout {
+        Layout.fillWidth: true
         Layout.topMargin: Tokens.padding.medium
         Layout.leftMargin: Tokens.padding.small
-        text: Tr.tr("Audio")
-        font: Tokens.font.body.builders.medium.weight(Font.Medium).build()
+        spacing: Tokens.spacing.small
+
+        StyledText {
+            Layout.fillWidth: true
+            text: Tr.tr("Audio")
+            font: Tokens.font.body.builders.medium.weight(Font.Medium).build()
+        }
+
+        IconButton {
+            visible: GlobalConfig.general.apps.audio.length > 0
+            icon: "tune"
+            type: IconButton.Text
+            onClicked: {
+                Quickshell.execDetached(GlobalConfig.general.apps.audio);
+                root.popouts.hasCurrent = false;
+            }
+        }
     }
 
     RowLayout {

@@ -110,21 +110,33 @@ PageBase {
             icon: "add"
             text: Tr.tr("Add network")
             disabled: !Nmcli.wifiEnabled
-            onClicked: root.nState.openSubPage(2) // Add network sub-page
+            onClicked: {
+                root.nState.prefillNetworkSsid = "";
+                root.nState.prefillNetworkHidden = true;
+                root.nState.openSubPage(2); // Add network sub-page
+            }
         }
 
         // ---- VPN -------------------------------------------------------------
         ToggleRow {
+            id: vpnToggle
+
             Layout.topMargin: Tokens.spacing.large
             Layout.fillWidth: true
             first: true
             text: Tr.tr("VPN")
             font: Tokens.font.body.medium
             horizontalPadding: Tokens.padding.largeIncreased
-            checked: VPN.connected
             // Connectable as long as there's a provider and we're not mid-switch.
             disabled: VPN.connecting || VPN.disconnecting || VPN.providers.length === 0
             onToggled: VPN.toggle()
+
+            Binding {
+                target: vpnToggle
+                property: "checked"
+                value: VPN.connected
+                restoreMode: Binding.RestoreBinding
+            }
 
             Timer {
                 running: root.visible

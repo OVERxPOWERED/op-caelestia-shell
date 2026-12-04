@@ -78,7 +78,7 @@ PageBase {
             last: true
             label: Tr.tr("UI language")
             subtext: Tr.tr("The language used in the shell UI")
-            active: menuItems.find(i => i.modelData === Tr.language) ?? autoLang
+            active: menuItems.find(i => i.modelData === GlobalConfig.general.language) ?? autoLang
             onSelected: item => {
                 Tr.language = item.modelData ?? ""; // qmllint disable missing-property
             }

@@ -15,6 +15,7 @@ ConnectedRect {
     property alias label: label.text
     property alias valueLabel: valueLabel.text
     property real value
+    property real maxValue: 1.0
     property bool disabled: false
 
     enabled: !disabled
@@ -68,7 +69,7 @@ ConnectedRect {
                 function onWheel(event: WheelEvent): void {
                     const step = GlobalConfig.services.audioIncrement;
                     if (event.angleDelta.y > 0)
-                        root.moved(Math.min(1, root.value + step));
+                        root.moved(Math.min(root.maxValue, root.value + step));
                     else if (event.angleDelta.y < 0)
                         root.moved(Math.max(0, root.value - step));
                 }
@@ -83,9 +84,9 @@ ConnectedRect {
                     implicitHeight: parent.implicitHeight
 
                     radius: Tokens.rounding.small
-                    value: root.value
+                    value: root.maxValue > 0 ? Math.max(0, Math.min(1, root.value / root.maxValue)) : 0
                     enabled: root.enabled
-                    onInteraction: v => root.moved(v)
+                    onInteraction: v => root.moved(v * root.maxValue)
                 }
             }
         }

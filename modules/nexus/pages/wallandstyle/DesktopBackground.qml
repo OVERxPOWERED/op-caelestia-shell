@@ -151,7 +151,7 @@ PageBase {
 
         ToggleRow {
             text: qsTr("Auto-hide")
-            subtext: qsTr("Automatically hide visualiser when no audio is playing")
+            subtext: qsTr("Automatically hide visualiser when tiled windows are open")
             disabled: !Config.background.visualiser.enabled
             checked: Config.background.visualiser.autoHide
             onToggled: GlobalConfig.background.visualiser.autoHide = checked

@@ -115,8 +115,10 @@ PageBase {
                     }
                     list.push(...Object.values(categories));
                     list.sort((a, b) => ((a.parentDir === baseDir) - (b.parentDir === baseDir)) || a.name.localeCompare(b.name));
-                    while (list.length < Config.nexus.wallpapersPerRow)
-                        list.push(null);
+                    if (list.length > 0) {
+                        while (list.length < Config.nexus.wallpapersPerRow)
+                            list.push(null);
+                    }
                     return list;
                 }
 

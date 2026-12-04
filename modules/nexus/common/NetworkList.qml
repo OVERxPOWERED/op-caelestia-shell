@@ -62,9 +62,14 @@ ItemList {
 
         onClicked: {
             if (!modelData.active) {
-                NetworkConnection.handleConnect(modelData);
                 currentSelected = true;
                 root.networkSelected(modelData);
+                NetworkConnection.handleConnect(modelData, null, net => {
+                    network.currentSelected = false;
+                    root.nState.prefillNetworkSsid = net.ssid;
+                    root.nState.prefillNetworkHidden = false;
+                    root.nState.openSubPage(2);
+                });
             } else {
                 // Active network: open its detail/settings sub-page.
                 root.nState.selectedNetworkSsid = modelData.ssid;
@@ -95,6 +100,15 @@ ItemList {
             }
 
             target: root
+        }
+
+        Connections {
+            function onConnectionFailed(ssid: string): void {
+                if (ssid === network.modelData.ssid)
+                    network.currentSelected = false;
+            }
+
+            target: Nmcli
         }
 
         RowLayout {

@@ -32,12 +32,12 @@ PageBase {
     function addSubject(): void {
         let name = subjectInput.text.trim();
         if (name === "" || name.length > 20) return;
-        let list = Array.from(Config.focus.subjects);
+        let list = Array.from(GlobalConfig.focus.subjects);
         if (list.length >= 8) return;
         let exists = list.some(s => s.toLowerCase() === name.toLowerCase());
         if (!exists) {
             list.push(name);
-            Config.focus.subjects = list;
+            GlobalConfig.focus.subjects = list;
         }
         subjectInput.text = "";
     }
@@ -104,68 +104,68 @@ PageBase {
             fallbackText: Tr.tr("Custom")
             active: {
                 for (let i = 0; i < root.presetItems.length; i++) {
-                    if (Config.focus.focusMins === root.presetItems[i].fM
-                        && Config.focus.shortBreakMins === root.presetItems[i].sM)
+                    if (GlobalConfig.focus.focusMins === root.presetItems[i].fM
+                        && GlobalConfig.focus.shortBreakMins === root.presetItems[i].sM)
                         return root.presetItems[i];
                 }
                 return null;
             }
             menuItems: root.presetItems
             onSelected: item => {
-                Config.focus.focusMins = item.fM;
-                Config.focus.shortBreakMins = item.sM;
+                GlobalConfig.focus.focusMins = item.fM;
+                GlobalConfig.focus.shortBreakMins = item.sM;
             }
         }
 
         StepperRow {
             label: Tr.tr("Focus length")
-            value: Config.focus.focusMins
+            value: GlobalConfig.focus.focusMins
             from: 5
             to: 180
             stepSize: 5
             onMoved: v => {
-                Config.focus.focusMins = Math.round(v);
+                GlobalConfig.focus.focusMins = Math.round(v);
             }
         }
 
         StepperRow {
             label: Tr.tr("Short break")
-            value: Config.focus.shortBreakMins
+            value: GlobalConfig.focus.shortBreakMins
             from: 1
             to: 60
             stepSize: 1
             onMoved: v => {
-                Config.focus.shortBreakMins = Math.round(v);
+                GlobalConfig.focus.shortBreakMins = Math.round(v);
             }
         }
 
         StepperRow {
             label: Tr.tr("Big break")
-            value: Config.focus.longBreakMins
+            value: GlobalConfig.focus.longBreakMins
             from: 5
             to: 180
             stepSize: 5
             onMoved: v => {
-                Config.focus.longBreakMins = Math.round(v);
+                GlobalConfig.focus.longBreakMins = Math.round(v);
             }
         }
 
         StepperRow {
             label: Tr.tr("Cycles before Big Break")
-            value: Config.focus.cyclesBeforeLongBreak
+            value: GlobalConfig.focus.cyclesBeforeLongBreak
             from: 2
             to: 8
             stepSize: 1
             onMoved: v => {
-                Config.focus.cyclesBeforeLongBreak = Math.round(v);
+                GlobalConfig.focus.cyclesBeforeLongBreak = Math.round(v);
             }
         }
 
         ToggleRow {
             text: Tr.tr("Auto-play next phase")
-            checked: Config.focus.autoPlay
+            checked: GlobalConfig.focus.autoPlay
             onToggled: {
-                Config.focus.autoPlay = checked;
+                GlobalConfig.focus.autoPlay = checked;
             }
         }
 
@@ -185,24 +185,24 @@ PageBase {
         StepperRow {
             first: true
             label: Tr.tr("Daily goal (minutes)")
-            value: Config.focus.dailyGoalMins
+            value: GlobalConfig.focus.dailyGoalMins
             from: 15
             to: 720
             stepSize: 15
             onMoved: v => {
-                Config.focus.dailyGoalMins = Math.round(v);
+                GlobalConfig.focus.dailyGoalMins = Math.round(v);
             }
         }
 
         StepperRow {
             last: true
             label: Tr.tr("Streak threshold (minutes)")
-            value: Config.focus.streakThresholdMins
+            value: GlobalConfig.focus.streakThresholdMins
             from: 5
             to: 480
             stepSize: 5
             onMoved: v => {
-                Config.focus.streakThresholdMins = Math.round(v);
+                GlobalConfig.focus.streakThresholdMins = Math.round(v);
             }
         }
 
@@ -226,7 +226,7 @@ PageBase {
             IconTextButton {
                 text: Tr.tr("Add")
                 icon: "add"
-                disabled: (Config.focus.subjects.length >= 8) || (subjectInput.text.trim() === "")
+                disabled: (GlobalConfig.focus.subjects.length >= 8) || (subjectInput.text.trim() === "")
                 onClicked: root.addSubject()
             }
         }
@@ -234,10 +234,10 @@ PageBase {
         Flow {
             Layout.fillWidth: true
             spacing: Tokens.spacing.small
-            visible: Config.focus.subjects.length > 0
+            visible: GlobalConfig.focus.subjects.length > 0
 
             Repeater {
-                model: Config.focus.subjects
+                model: GlobalConfig.focus.subjects
                 delegate: StyledRect {
                     required property string modelData
                     required property int index
@@ -264,9 +264,9 @@ PageBase {
 
                             StateLayer {
                                 onClicked: {
-                                    let list = Array.from(Config.focus.subjects);
+                                    let list = Array.from(GlobalConfig.focus.subjects);
                                     list.splice(index, 1);
-                                    Config.focus.subjects = list;
+                                    GlobalConfig.focus.subjects = list;
                                 }
                             }
                         }
@@ -283,9 +283,9 @@ PageBase {
         ToggleRow {
             first: true
             text: Tr.tr("Play chime")
-            checked: Config.focus.chime
+            checked: GlobalConfig.focus.chime
             onToggled: {
-                Config.focus.chime = checked;
+                GlobalConfig.focus.chime = checked;
             }
         }
 
@@ -318,10 +318,10 @@ PageBase {
                 SplitButton {
                     id: focusSplit
                     type: SplitButton.Tonal
-                    fallbackText: Config.focus.focusEndSound.replace(/\.wav$/i, "")
+                    fallbackText: GlobalConfig.focus.focusEndSound.replace(/\.wav$/i, "")
                     active: {
                         for (let i = 0; i < root.focusSoundItems.length; i++) {
-                            if (root.focusSoundItems[i].file === Config.focus.focusEndSound)
+                            if (root.focusSoundItems[i].file === GlobalConfig.focus.focusEndSound)
                                 return root.focusSoundItems[i];
                         }
                         return null;
@@ -329,7 +329,7 @@ PageBase {
                     menuItems: root.focusSoundItems
                     stateLayer.onClicked: focusSplit.expanded = !focusSplit.expanded
                     menu.onItemSelected: item => {
-                        Config.focus.focusEndSound = item.file;
+                        GlobalConfig.focus.focusEndSound = item.file;
                     }
                 }
             }
@@ -364,10 +364,10 @@ PageBase {
                 SplitButton {
                     id: breakSplit
                     type: SplitButton.Tonal
-                    fallbackText: Config.focus.breakEndSound.replace(/\.wav$/i, "")
+                    fallbackText: GlobalConfig.focus.breakEndSound.replace(/\.wav$/i, "")
                     active: {
                         for (let i = 0; i < root.breakSoundItems.length; i++) {
-                            if (root.breakSoundItems[i].file === Config.focus.breakEndSound)
+                            if (root.breakSoundItems[i].file === GlobalConfig.focus.breakEndSound)
                                 return root.breakSoundItems[i];
                         }
                         return null;
@@ -375,7 +375,7 @@ PageBase {
                     menuItems: root.breakSoundItems
                     stateLayer.onClicked: breakSplit.expanded = !breakSplit.expanded
                     menu.onItemSelected: item => {
-                        Config.focus.breakEndSound = item.file;
+                        GlobalConfig.focus.breakEndSound = item.file;
                     }
                 }
             }
@@ -384,9 +384,9 @@ PageBase {
         ToggleRow {
             last: true
             text: Tr.tr("Auto Do Not Disturb")
-            checked: Config.focus.autoDnd
+            checked: GlobalConfig.focus.autoDnd
             onToggled: {
-                Config.focus.autoDnd = checked;
+                GlobalConfig.focus.autoDnd = checked;
             }
         }
 

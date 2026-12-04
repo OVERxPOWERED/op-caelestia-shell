@@ -70,7 +70,7 @@ PageBase {
             subtext: VoiceTyping.active
                 ? Tr.tr("Click to stop recording and close the floating pill")
                 : Tr.tr("Click to summon the pill and dictate into the focused window")
-            onClicked: VoiceTyping.toggle()
+            onClicked: VoiceTyping.active ? VoiceTyping.cancel() : VoiceTyping.start()
         }
 
         // =========================================================================

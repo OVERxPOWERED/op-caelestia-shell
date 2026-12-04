@@ -388,11 +388,8 @@ PageBase {
 
             active: false
             visible: active
-            parent: root
-            x: 0
-            y: 0
-            width: root.width
-            height: root.height
+            parent: root.flickable
+            anchors.fill: parent
             z: 99
 
             sourceComponent: Item {

@@ -42,7 +42,7 @@ Item {
     Loader {
         asynchronous: true
         anchors.fill: parent
-        active: !Config.bar.activeWindow.showOnHover
+        active: Config.bar.popouts.activeWindow && !Config.bar.activeWindow.showOnHover
 
         sourceComponent: MouseArea {
             cursorShape: Qt.PointingHandCursor

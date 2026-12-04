@@ -140,8 +140,9 @@ PageBase {
                         CustomMouseArea {
                             function onWheel(event: WheelEvent): void {
                                 const step = GlobalConfig.services.audioIncrement;
+                                const maxVol = GlobalConfig.services.maxVolume;
                                 if (event.angleDelta.y > 0)
-                                    Audio.setStreamVolume(streamCard.modelData, Math.min(1, streamCard.streamVol + step));
+                                    Audio.setStreamVolume(streamCard.modelData, Math.min(maxVol, streamCard.streamVol + step));
                                 else if (event.angleDelta.y < 0)
                                     Audio.setStreamVolume(streamCard.modelData, Math.max(0, streamCard.streamVol - step));
                             }
@@ -156,9 +157,9 @@ PageBase {
                                 implicitHeight: parent.implicitHeight
 
                                 radius: Tokens.rounding.small
-                                value: streamCard.streamVol
+                                value: GlobalConfig.services.maxVolume > 0 ? Math.max(0, Math.min(1, streamCard.streamVol / GlobalConfig.services.maxVolume)) : 0
                                 enabled: !streamCard.streamMuted
-                                onInteraction: v => Audio.setStreamVolume(streamCard.modelData, v)
+                                onInteraction: v => Audio.setStreamVolume(streamCard.modelData, v * GlobalConfig.services.maxVolume)
                             }
                         }
                     }

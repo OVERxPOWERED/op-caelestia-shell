@@ -183,7 +183,7 @@ PageBase {
                         Loader {
                             anchors.centerIn: parent
                             sourceComponent: {
-                                const path = Quickshell.iconPath(appCard.appIcon || appCard.appName.toLowerCase());
+                                const path = Quickshell.iconPath(appCard.appIcon || appCard.appName.toLowerCase(), true);
                                 return path ? appIconComp : fallbackIconComp;
                             }
                         }

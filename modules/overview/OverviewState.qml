@@ -6,6 +6,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
 import qs.services
+import qs.utils
 
 Singleton {
     id: root
@@ -18,6 +19,39 @@ Singleton {
 
     // Layout mode: false = Carousel (linear), true = Grid
     property bool gridMode: false
+    property bool _prefsLoaded: false
+
+    function savePrefs(): void {
+        if (!_prefsLoaded)
+            return;
+        prefsFile.setText(JSON.stringify({
+            activeTab: root.activeTab,
+            gridMode: root.gridMode
+        }, null, 2));
+    }
+
+    onActiveTabChanged: savePrefs()
+    onGridModeChanged: savePrefs()
+
+    FileView {
+        id: prefsFile
+
+        path: `${Paths.state}/overview-state.json`
+        printErrors: false
+        onLoaded: {
+            try {
+                const data = JSON.parse(text());
+                if (data) {
+                    if (typeof data.activeTab === "number")
+                        root.activeTab = Math.max(0, Math.min(2, Math.round(data.activeTab)));
+                    if (typeof data.gridMode === "boolean")
+                        root.gridMode = data.gridMode;
+                }
+            } catch (e) {}
+            root._prefsLoaded = true;
+        }
+        onLoadFailed: root._prefsLoaded = true
+    }
 
     // Drag-and-drop state across workspaces
     property var draggingWindow: null

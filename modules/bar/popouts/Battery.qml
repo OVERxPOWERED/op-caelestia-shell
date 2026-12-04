@@ -98,56 +98,61 @@ Column {
         Anim {}
     }
 
-    StyledClippingRect {
+    Item {
         id: batteryCard
+
+        readonly property real cardRadius: Tokens.rounding.largeIncreased
 
         width: parent.width
         implicitHeight: cardLayout.implicitHeight + Tokens.padding.large * 2
-        radius: Tokens.rounding.extraLarge
-        color: Colours.tPalette.m3surfaceContainer
 
-        CardContents {
-            id: cardLayout
-
+        StyledClippingRect {
             anchors.fill: parent
-            anchors.margins: Tokens.padding.large
-
-            accentColour: root.isLow ? Colours.palette.m3error : Colours.palette.m3primary
-            textColour: Colours.palette.m3onSurface
-            subTextColour: Colours.palette.m3onSurfaceVariant
-        }
-
-        StyledRect {
-            anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            width: parent.width * root.animPerc
-
-            color: root.fillColour
-            radius: Tokens.rounding.extraSmall
-            clip: true
-
-            Behavior on color {
-                CAnim {}
-            }
+            radius: batteryCard.cardRadius
+            color: Colours.tPalette.m3surfaceContainer
 
             CardContents {
+                id: cardLayout
+
+                anchors.fill: parent
+                anchors.margins: Tokens.padding.large
+
+                accentColour: root.isLow ? Colours.palette.m3error : Colours.palette.m3primary
+                textColour: Colours.palette.m3onSurface
+                subTextColour: Colours.palette.m3onSurfaceVariant
+            }
+
+            StyledRect {
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
-                anchors.margins: cardLayout.anchors.margins
-                width: cardLayout.width
+                width: parent.width * root.animPerc
 
-                accentColour: root.fillFgColour
-                textColour: root.fillFgColour
-                subTextColour: Qt.alpha(root.fillFgColour, 0.82)
+                color: root.fillColour
+                radius: Tokens.rounding.extraSmall
+                clip: true
+
+                Behavior on color {
+                    CAnim {}
+                }
+
+                CardContents {
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    anchors.margins: cardLayout.anchors.margins
+                    width: cardLayout.width
+
+                    accentColour: root.fillFgColour
+                    textColour: root.fillFgColour
+                    subTextColour: Qt.alpha(root.fillFgColour, 0.82)
+                }
             }
         }
 
         GlassRim {
             z: 10
-            radius: parent.radius
-            deepBevel: true
+            radius: batteryCard.cardRadius
         }
     }
 

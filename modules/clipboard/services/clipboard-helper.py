@@ -83,11 +83,8 @@ def get_list(limit=1000):
                     raw_bytes = subprocess.check_output(["cliphist", "decode", item_id], stderr=subprocess.DEVNULL)
                     with Image.open(io.BytesIO(raw_bytes)) as img:
                         img = img.convert("RGBA")
-                        img.thumbnail((128, 128), Image.Resampling.LANCZOS)
-                        canvas = Image.new("RGBA", (128, 128), (0, 0, 0, 0))
-                        offset = ((128 - img.width) // 2, (128 - img.height) // 2)
-                        canvas.paste(img, offset)
-                        canvas.save(thumb_path, "PNG")
+                        img.thumbnail((360, 240), Image.Resampling.LANCZOS)
+                        img.save(thumb_path, "PNG")
                 except Exception:
                     pass
 

@@ -31,6 +31,7 @@ Item {
     property real openedAt: 0
 
     readonly property string monoFontFamily: "JetBrainsMono Nerd Font, JetBrains Mono NF, JetBrains Mono, monospace"
+    readonly property int expandedImageHeight: Math.max(80, Math.min(240, ClipboardSettings.imageCardHeight || 116))
 
     onInitialTabChanged: {
         currentTab = initialTab;
@@ -48,6 +49,9 @@ Item {
 
     function requestClose(): void {
         if (exitAnim.running) return;
+        if (ClipboardSettings.autoClearSearch) {
+            searchInput.text = "";
+        }
         enterAnim.stop();
         exitAnim.restart();
     }
@@ -526,9 +530,10 @@ Item {
                         readonly property bool isSelected: list.currentIndex === index
                         readonly property bool isHovered: itemHover.hovered
                         readonly property bool isImage: modelData.type === "image"
+                        readonly property int thumbHeight: Math.max(64, root.expandedImageHeight - 16)
 
                         width: list.width
-                        height: (isImage && isSelected) ? 96 : 36
+                        height: (isImage && isSelected) ? root.expandedImageHeight : 36
 
                         HoverHandler {
                             id: itemHover
@@ -555,7 +560,7 @@ Item {
                                 }
                             }
 
-                            // Case A: Expanded Selected Image Inspect Preview (96px)
+                            // Case A: Expanded Selected Image Inspect Preview
                             RowLayout {
                                 visible: itemDelegate.isImage && itemDelegate.isSelected
                                 anchors.fill: parent
@@ -563,8 +568,8 @@ Item {
                                 spacing: 12
 
                                 StyledRect {
-                                    Layout.preferredWidth: 80
-                                    Layout.preferredHeight: 80
+                                    Layout.preferredWidth: Math.min(280, Math.round(itemDelegate.thumbHeight * 1.45))
+                                    Layout.preferredHeight: itemDelegate.thumbHeight
                                     Layout.alignment: Qt.AlignVCenter
                                     radius: 6
                                     color: Colours.palette.m3surfaceContainerHighest
@@ -851,6 +856,31 @@ Item {
                             }
                         }
                     }
+                }
+            }
+
+            // Optional keyboard shortcuts footer
+            Rectangle {
+                visible: ClipboardSettings.showInstructions
+                Layout.fillWidth: true
+                implicitHeight: 1
+                color: Qt.alpha(Colours.palette.m3outlineVariant, 0.25)
+            }
+
+            RowLayout {
+                visible: ClipboardSettings.showInstructions
+                Layout.fillWidth: true
+                spacing: 14
+
+                StyledText {
+                    text: root.currentTab === "clipboard"
+                        ? Tr.tr("↑↓ Navigate  •  Enter Copy  •  Del Delete  •  Tab Emojis  •  Esc Close")
+                        : Tr.tr("↑↓ Navigate  •  Enter Copy  •  Tab History  •  Esc Close")
+                    font.family: root.monoFontFamily
+                    font.pixelSize: 11
+                    color: Colours.palette.m3outline
+                    elide: Text.ElideRight
+                    Layout.fillWidth: true
                 }
             }
         }

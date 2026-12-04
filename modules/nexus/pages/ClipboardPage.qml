@@ -78,9 +78,9 @@ PageBase {
             icon: "history"
             label: Tr.tr("History items loaded")
             valueLabel: `${ClipboardSettings.maxHistory} items`
-            value: (ClipboardSettings.maxHistory - 20) / 180
+            value: Math.max(0, Math.min(1, (ClipboardSettings.maxHistory - 20) / 980))
             onMoved: v => {
-                ClipboardSettings.maxHistory = Math.round(20 + v * 180);
+                ClipboardSettings.maxHistory = Math.max(20, Math.min(1000, Math.round((20 + v * 980) / 10) * 10));
                 ClipboardSettings.save();
             }
         }

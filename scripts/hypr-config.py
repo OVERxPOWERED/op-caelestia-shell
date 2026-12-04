@@ -39,6 +39,7 @@ KEYBINDS = [
     ("SUPER + Space", "launcher", False),
     ("SUPER + Tab", "overview", False),
     ("SUPER + I", "nexus", False),
+    ("SUPER + V", "clipboard", False),
     ("SUPER + L", "lock", False),
     ("XF86MonBrightnessUp", "brightnessUp", True),
     ("XF86MonBrightnessDown", "brightnessDown", True),

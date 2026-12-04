@@ -11,12 +11,14 @@ license=('GPL-3.0-only')
 depends=('hyprland' 'quickshell' 'caelestia-cli'
          'qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-imageformats'
          'libpipewire' 'libqalculate' 'aubio' 'libcava' 'lm_sensors'
-         'networkmanager' 'bluez' 'python' 'python-dbus' 'python-gobject'
-         'brightnessctl' 'ddcutil'
+         'networkmanager' 'bluez' 'python' 'python-dbus' 'python-gobject' 'python-pillow'
+         'brightnessctl' 'ddcutil' 'cliphist' 'wl-clipboard'
          'ttf-material-symbols-variable' 'ttf-rubik-vf' 'ttf-cascadia-code-nerd')
 makedepends=('git' 'cmake' 'ninja' 'qt6-shadertools')
 options=('!debug')
 optdepends=('hyprmoncfg: saved display layouts in Nexus > Display'
+            'swappy: screenshot annotation tool'
+            'wtype: voice typing text injection'
             'polkit-gnome: a password prompt for apps that need one'
             'fprintd: fingerprint unlock'
             'power-profiles-daemon: power profile switching')

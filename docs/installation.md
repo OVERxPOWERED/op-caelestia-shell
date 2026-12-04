@@ -1,69 +1,81 @@
 # Installation
 
-OP-Caelestia Shell is a [Quickshell](https://quickshell.org) configuration plus a small compiled C++ plugin. It is meant for
+OP-Caelestia Shell is a [Quickshell](https://quickshell.org) configuration plus a compiled C++ plugin. It is meant for
 **Arch-based systems (Arch, CachyOS, EndeavourOS) running Hyprland**.
 
-> **Status: beta.** It is developed and tested on one laptop (Arch, Hyprland 0.56, Intel graphics). Packaging for the AUR is planned
-> but does not exist yet. Until then, use the installer below.
+> **Status: beta.** It is developed and tested on one machine (Arch, Hyprland 0.56, Intel graphics).
 
 ## What you need
 
 | Needed for | Packages |
 | --- | --- |
-| The shell itself | `quickshell` (0.3 or newer; `quickshell-git` also works), Hyprland |
-| Building the plugin | `cmake`, `ninja`, `gcc`, `qt6-base`, `qt6-declarative`, `qt6-imageformats`, `qt6-shadertools` |
+| The shell itself | `quickshell` (0.3 or newer, Arch `extra`; `quickshell-git` also works), `hyprland` |
+| Building the plugin | `cmake`, `ninja`, `gcc`, `qt6-base`, `qt6-declarative`, `qt6-svg`, `qt6-imageformats`, `qt6-shadertools` |
 | Audio, media, system info | `pipewire`, `libpipewire`, `libcava` (AUR), `aubio`, `libqalculate`, `lm_sensors`, `power-profiles-daemon` |
 | Network, Bluetooth, displays | `networkmanager`, `bluez`, `python-dbus`, `python-gobject`, `brightnessctl`, `ddcutil` |
 | Wallpapers, colour schemes, screen recording | `caelestia-cli` (AUR). The shell calls it for `caelestia wallpaper`, `caelestia scheme` and `caelestia record` |
-| Screenshots and clipboard | `swappy`, `wl-clipboard`, `slurp`, `grim` |
-| Fonts | `ttf-material-symbols-variable`, `ttf-rubik-vf`, `ttf-cascadia-code-nerd` |
-| Optional | `hyprmoncfg` (saved display layouts in Nexus > Display), `fprintd` (fingerprint), `howdy` (face unlock) |
+| Clipboard, emoji picker and screenshots | `cliphist`, `wl-clipboard`, `python-pillow`, `swappy`, `slurp`, `grim` |
+| Fonts | `ttf-material-symbols-variable`, `ttf-rubik-vf` (AUR), `ttf-cascadia-code-nerd` |
+| Optional | `hyprmoncfg` (AUR, saved display layouts in Nexus > Display), `wtype` (voice typing text injection), `polkit-gnome`, `fprintd` (fingerprint), `howdy` (face unlock) |
 
 ## Hyprland version
 
-The Display, Look & feel (Density, Glass, Motion) features change Hyprland **live** through its Lua configuration API, which needs
+The Display and Look & feel (Density, Glass, Motion) features change Hyprland **live** through its Lua configuration API, which needs
 **Hyprland 0.55 or newer using a `hyprland.lua` config**. On the older `hyprland.conf` format the shell still runs, but those
 features do nothing. Hyprland has deprecated the old format and plans to drop it, so this is where things are heading.
 
-## Install as a package
-
-The cleanest way: build a proper Arch package from the repository. It installs to `/usr/share/op-caelestia` and
-`/usr/lib/op-caelestia`, gives you an `op-caelestia` command, and is removed cleanly with `pacman -R`. It runs next to vanilla
-Caelestia.
+## Install with the script (recommended)
 
 ```bash
+git clone https://github.com/OVERxPOWERED/op-caelestia-shell.git
+cd op-caelestia-shell
+./install.sh
+```
+
+What `./install.sh` does (asking before every step):
+
+1. Checks your Arch system, tools, and disk space.
+2. Installs the required AUR packages (`caelestia-cli`, `libcava`, `ttf-rubik-vf`) using `paru` or `yay` (or builds `paru-bin` if you have neither).
+3. Builds and installs the shell as a real `pacman` package (`op-caelestia-shell-git`) into `/usr/share/op-caelestia`, `/usr/lib/op-caelestia`, and `/usr/bin/op-caelestia`.
+4. Offers to configure Hyprland autostart and suggested keybinds using `op-caelestia config apply` (writes `~/.config/hypr/op-caelestia.{lua,conf}` and adds one marked include block to your main config, with a backup and `op-caelestia config restore` to undo).
+
+Useful flags:
+
+- `./install.sh --dry-run` — preview everything without changing your system
+- `./install.sh -y` / `--yes` — non-interactive install
+- `./install.sh --keybinds` — include suggested keybinds in Hyprland setup
+- `./install.sh --no-hyprland` — leave your Hyprland config untouched
+- `./install.sh --release` — build the tagged release `PKGBUILD` (`op-caelestia-shell`)
+- `./install.sh --uninstall` — undo the Hyprland setup and remove the package (keeps `~/.config/caelestia` and your notes)
+
+It runs side by side with vanilla Caelestia without touching it.
+
+## Install as a package manually
+
+If you prefer to handle AUR dependencies and `makepkg` yourself:
+
+```bash
+paru -S --needed caelestia-cli libcava ttf-rubik-vf
 git clone https://github.com/OVERxPOWERED/op-caelestia-shell.git
 cd op-caelestia-shell/dist/arch/op-caelestia-shell-git
 makepkg -si
 ```
 
-`makepkg -si` installs the packages the shell needs. Three of them (`caelestia-cli`, `libcava`, `ttf-rubik-vf`) come from the AUR, so have an AUR
-helper such as `paru` or `yay` ready (install them first: `paru -S caelestia-cli libcava ttf-rubik-vf`). An AUR package is planned,
-which will make this a one-liner.
+Then start it with `op-caelestia`, and optionally set up Hyprland with `op-caelestia config apply --keybinds`.
 
-Then start it with `op-caelestia`, and see [Start it with Hyprland](#start-it-with-hyprland).
+## Run from a local checkout (for development)
 
-## Install with the script
+If you want to hack on QML/C++ directly from a git checkout instead of installing to `/usr`:
 
 ```bash
-git clone https://github.com/OVERxPOWERED/op-caelestia-shell.git ~/.config/quickshell/op-caelestia
-cd ~/.config/quickshell/op-caelestia
-./install.sh
-```
-
-The script installs missing packages (asking first), builds the plugin into `.local-caelestia-plugin/` inside the folder, and puts
-an `op-caelestia` command in `~/.local/bin`. It runs side by side with vanilla Caelestia: nothing of the upstream install is touched.
-
-## Install by hand
-
-```bash
-# 1. Packages (see the table above)
-sudo pacman -S --needed cmake ninja gcc qt6-base qt6-declarative qt6-imageformats qt6-shadertools \
+# 1. Install official repo and AUR dependencies
+sudo pacman -S --needed hyprland quickshell cmake ninja gcc qt6-base qt6-declarative qt6-svg qt6-imageformats qt6-shadertools \
     pipewire libpipewire aubio libqalculate lm_sensors power-profiles-daemon networkmanager bluez \
-    python-dbus python-gobject brightnessctl ddcutil swappy wl-clipboard slurp grim
-paru -S --needed quickshell caelestia-cli libcava ttf-material-symbols-variable ttf-rubik-vf ttf-cascadia-code-nerd
+    python-dbus python-gobject python-pillow brightnessctl ddcutil cliphist wl-clipboard swappy slurp grim \
+    ttf-material-symbols-variable ttf-cascadia-code-nerd
+paru -S --needed caelestia-cli libcava ttf-rubik-vf
 
-# 2. Get the shell
+# 2. Clone the shell
 git clone https://github.com/OVERxPOWERED/op-caelestia-shell.git ~/.config/quickshell/op-caelestia
 cd ~/.config/quickshell/op-caelestia
 
@@ -76,34 +88,71 @@ DESTDIR="$PWD/.local-caelestia-plugin" cmake --install build
 ./scripts/startup-shell.sh
 ```
 
+## Optional: Voice typing backend
+
+Voice typing uses `scripts/voice-type.py` together with:
+
+- `wtype` (official `extra` repo) to type dictated text into the focused Wayland window.
+- A Python environment with `numpy` and `sherpa-onnx` (either on system Python or in `~/.local/share/caelestia-voice-env/bin/python`) and the Silero VAD model at `~/.local/share/caelestia/models/silero_vad.onnx`.
+- A local `whisper.cpp` HTTP server listening on `http://127.0.0.1:8089/inference` (and `/health`).
+
 ## Start it with Hyprland
 
-Add to your Hyprland config, using the path you cloned to:
+For a packaged install, run:
+
+```bash
+op-caelestia config apply --keybinds
+```
+
+Or add it to your Hyprland config manually:
 
 ```lua
 -- hyprland.lua
-hl.exec_cmd("~/.config/quickshell/op-caelestia/scripts/startup-shell.sh")
+hl.on("hyprland.start", function() hl.exec_cmd("op-caelestia") end)
 ```
 
 ```ini
 # hyprland.conf (old format)
-exec-once = ~/.config/quickshell/op-caelestia/scripts/startup-shell.sh
+exec-once = op-caelestia
 ```
 
-Then add keybinds from [keybindings.md](keybindings.md); without them there is no key to open the launcher or Nexus.
+If you are running from a local checkout instead of the package, replace `op-caelestia` with `~/.config/quickshell/op-caelestia/scripts/startup-shell.sh`.
 
-## Managing the shell
+Then check [keybindings.md](keybindings.md) for the full list of global shortcuts.
+
+## Managing and updating the shell
+
+Packaged install:
+
+```bash
+op-caelestia               # start
+op-caelestia -r            # restart
+op-caelestia -k            # stop
+op-caelestia -l            # live log
+op-caelestia -v            # version info
+op-caelestia ipc show      # list IPC targets and functions
+op-caelestia config status # check Hyprland integration
+```
+
+Local checkout:
 
 ```bash
 ./scripts/startup-shell.sh        # start
 ./scripts/startup-shell.sh -r     # restart
 ./scripts/startup-shell.sh -k     # stop
-quickshell log                    # live log (add -p <path to shell.qml> if several run)
+./scripts/startup-shell.sh -l     # live log
+```
+
+To update from the repository (pulls `origin`, rebuilds either the package or the local plugin, and restarts the shell):
+
+```bash
+./update.sh
 ```
 
 ## Troubleshooting
 
-- **Squares instead of icons in file pickers:** the shell sets `QS_ICON_THEME` from your qt6ct (or GTK) icon theme when it starts. If it is still wrong, set `QS_ICON_THEME=<theme name>` yourself.
+- **Squares instead of icons in file pickers:** `op-caelestia` and `run-local-shell.sh` set `QS_ICON_THEME` from your `qt6ct` (or GTK) icon theme when starting. If it is still wrong, set `QS_ICON_THEME=<theme name>` yourself.
 - **A font you added shows as another font:** Qt reads the installed fonts once at startup. Restart the shell (Nexus > Look & feel offers a button).
+- **Clipboard thumbnails or emojis do not appear:** make sure `cliphist`, `wl-clipboard`, `python-pillow`, and `caelestia-cli` are installed, and that `wl-paste --watch cliphist store` is running in your Hyprland session.
 - **Something looks broken:** open Nexus > Doctor. It checks services, helpers, portals, crashes and more.
 - **Crash:** reports are saved in `~/.cache/quickshell/crashes/`; attach `report.txt` and `log.qslog.log` to an issue.

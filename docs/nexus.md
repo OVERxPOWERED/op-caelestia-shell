@@ -1,8 +1,8 @@
 # Nexus, the settings app
 
-Nexus is the shell's settings window. Open it with the `caelestia:nexus` shortcut (see [keybindings.md](keybindings.md)) or
-`qs -p <shell.qml> ipc call nexus open`. Use the search box at the top to find any individual setting; it understands
-synonyms (typing "wifi" finds Network).
+Nexus is the shell's settings window. Open it with the `caelestia:nexus` shortcut (see [keybindings.md](keybindings.md)),
+`op-caelestia ipc call nexus open` (packaged install), or `qs -p <shell.qml> ipc call nexus open`. Use the search box at the top to
+find any individual setting; it understands synonyms (typing "wifi" finds Network).
 
 Changes are saved to `~/.config/caelestia/shell.json` (see [configuration.md](configuration.md)). Your Hyprland config files are
 never rewritten: where Nexus changes Hyprland (gaps, opacity, animations, display layout), it applies the change live and
@@ -22,9 +22,12 @@ re-applies it after every Hyprland config reload, and keeps its own choices in `
 | **Plugins** | Plugin management (not wired up yet) |
 | **Power & idle** | Battery alerts, sleep and lock timeouts, idle inhibitors |
 | **Doctor** | Health checks (services, radios, helpers, portals, audio, monitors, crashes, plugin build, disk), one-click fixes where they are safe, and an optional background watchdog |
-| **Panels** | Dashboard, taskbar, launcher, sidebar, utilities, dock, on-screen display, overview, scratchpad and notes |
+| **Panels** | Dashboard, taskbar (including workspace distribution strategies), launcher, sidebar, utilities, dock, on-screen display, overview, scratchpad and notes |
 | **Apps** | Default apps, favourites, hidden apps |
-| **Lock screen** | Pattern unlock, fingerprint and face unlock, lock screen look |
+| **Notifications** | Do Not Disturb, per-app notification controls, popups, toasts, timeouts |
+| **Clipboard** | Clipboard history limits, card layout, thumbnail cache, wipe history |
+| **Voice typing** | Engine status, Classic / Compact / Dynamic Wave themes, pill position &amp; scale, model info |
+| **Lock screen** | Pattern unlock, fingerprint and face unlock, frosted card layout &amp; design style |
 | **Services** | Poll intervals, lyrics backend, Google Calendar |
 | **Language & region** | Interface language, weather location, units |
 | **About** | Versions and credits |

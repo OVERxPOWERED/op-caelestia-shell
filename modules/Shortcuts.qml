@@ -97,6 +97,26 @@ Scope {
     // qmllint disable unresolved-type
     CustomShortcut {
         // qmllint enable unresolved-type
+        name: "aichat"
+        description: "Toggle launcher AI chat"
+        onPressed: {
+            if (root.hasFullscreen)
+                return;
+            const screenState = ShellState.forActive();
+            if (!screenState)
+                return;
+            if (screenState.launcher && screenState.launcherAiMode) {
+                screenState.launcher = false;
+            } else {
+                screenState.launcherAiMode = true;
+                screenState.launcher = true;
+            }
+        }
+    }
+
+    // qmllint disable unresolved-type
+    CustomShortcut {
+        // qmllint enable unresolved-type
         name: "sidebar"
         description: "Toggle sidebar"
         onPressed: {
@@ -159,6 +179,20 @@ Scope {
         function tabOn(mon: string, index: int): void {
             const screenState = getScreenState(mon);
             if (screenState) screenState.dashboardTab = index;
+        }
+
+        function toggleAi(): void {
+            if (root.hasFullscreen)
+                return;
+            const screenState = ShellState.forActive();
+            if (!screenState)
+                return;
+            if (screenState.launcher && screenState.launcherAiMode) {
+                screenState.launcher = false;
+            } else {
+                screenState.launcherAiMode = true;
+                screenState.launcher = true;
+            }
         }
 
         function toggle(drawer: string): void {

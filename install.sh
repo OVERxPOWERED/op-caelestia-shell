@@ -26,7 +26,7 @@ for arg in "$@"; do
         --keybinds) KEYBINDS=true ;;
         --no-hyprland) HYPR=false ;;
         --release) PKG=op-caelestia-shell ;;
-        -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown option: $arg (try --help)" >&2; exit 2 ;;
     esac
 done
@@ -60,7 +60,11 @@ if $UNINSTALL; then
     if [[ -x /usr/bin/op-caelestia ]]; then run /usr/bin/op-caelestia config restore; else warn "op-caelestia is not installed; skipping the Hyprland undo"; fi
     pkg="$(installed_pkg)"
     if [[ -n "$pkg" ]]; then
-        if ask "Remove the package $pkg?" Y; then run sudo pacman -Rns "$pkg"; fi
+        if ask "Remove the package $pkg?" Y; then
+            rmflags=(-Rns)
+            $YES && rmflags+=(--noconfirm)
+            run sudo pacman "${rmflags[@]}" "$pkg"
+        fi
     else
         echo "No OP-Caelestia package is installed."
     fi
@@ -137,6 +141,7 @@ if ((${#missing_aur[@]})); then
         work="$(mktemp -d)"
         run git clone --depth 1 https://aur.archlinux.org/paru-bin.git "$work/paru-bin"
         $DRY || (cd "$work/paru-bin" && makepkg -si --needed)
+        rm -rf "$work"
         helper=paru
     fi
     info "Installing the AUR packages: ${missing_aur[*]}"

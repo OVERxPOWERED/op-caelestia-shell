@@ -9,7 +9,6 @@ build-plugin/
 .agents/
 .codex/
 /compile_commands.json
-update.sh
 __pycache__/
 
 # file-manager comment metadata

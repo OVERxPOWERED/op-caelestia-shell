@@ -24,6 +24,20 @@ if [[ -n "$QML_PREFIX" ]]; then
     export QML2_IMPORT_PATH="$QML_PREFIX${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}"
 fi
 
+if [[ -z "${CAELESTIA_LIB_DIR:-}" ]]; then
+    for lib_candidate in \
+        "$ROOT/build/lib" \
+        "$ROOT/.local-caelestia-plugin/lib/caelestia" \
+        "$ROOT/.local-caelestia-plugin/usr/lib/caelestia" \
+        "$ROOT/.local-caelestia-plugin/usr/local/lib/caelestia" \
+        "$ROOT/.local-caelestia-plugin/usr/usr/lib/caelestia"; do
+        if [[ -x "$lib_candidate/version" ]]; then
+            export CAELESTIA_LIB_DIR="$lib_candidate"
+            break
+        fi
+    done
+fi
+
 # Quickshell does not take the icon theme from qt6ct, so without this file pickers, and any
 # icon looked up by name, show missing-icon squares. Use the theme you already chose in qt6ct
 # (or GTK), unless QS_ICON_THEME is set.

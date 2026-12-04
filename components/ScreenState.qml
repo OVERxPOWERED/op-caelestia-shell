@@ -18,6 +18,7 @@ PersistentProperties {
 
     property var launcherPickCallback: undefined
     property string launcherInitialSearch: ""
+    property bool launcherAiMode: false
     property bool _bulkUpdating: false
 
     // Dashboard state

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-import sys
+import glob
+import importlib.util
 import io
-import re
 import json
+import re
 import subprocess
+import sys
 from pathlib import Path
-from PIL import Image
 
 CACHE_DIR = Path.home() / ".cache" / "cliphist" / "thumbnails"
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -13,7 +14,30 @@ CACHE_DIR.mkdir(parents=True, exist_ok=True)
 PINS_FILE = Path.home() / ".local" / "share" / "caelestia" / "clipboard" / "pins.json"
 PINS_FILE.parent.mkdir(parents=True, exist_ok=True)
 
-EMOJI_FILE = Path("/home/overxpowered/.local/lib/python3.14/site-packages/caelestia/data/emojis.txt")
+
+def resolve_emoji_file() -> Path | None:
+    try:
+        spec = importlib.util.find_spec("caelestia")
+        if spec and spec.origin:
+            candidate = Path(spec.origin).parent / "data" / "emojis.txt"
+            if candidate.is_file():
+                return candidate
+    except Exception:
+        pass
+
+    for pattern in (
+        "/usr/lib/python*/site-packages/caelestia/data/emojis.txt",
+        "/usr/local/lib/python*/site-packages/caelestia/data/emojis.txt",
+        str(Path.home() / ".local/lib/python*/site-packages/caelestia/data/emojis.txt"),
+    ):
+        for match in sorted(glob.glob(pattern), reverse=True):
+            candidate = Path(match)
+            if candidate.is_file():
+                return candidate
+    return None
+
+
+EMOJI_FILE = resolve_emoji_file()
 
 def load_pins():
     if PINS_FILE.exists():
@@ -54,6 +78,8 @@ def get_list(limit=1000):
             # Ensure thumbnail is generated
             if not thumb_path.exists():
                 try:
+                    from PIL import Image
+
                     raw_bytes = subprocess.check_output(["cliphist", "decode", item_id], stderr=subprocess.DEVNULL)
                     with Image.open(io.BytesIO(raw_bytes)) as img:
                         img = img.convert("RGBA")
@@ -145,7 +171,7 @@ def parse_emoji_desc(char, desc):
     return title.capitalize(), tags
 
 def get_emojis(query="", limit=2000):
-    if not EMOJI_FILE.exists():
+    if not EMOJI_FILE or not EMOJI_FILE.exists():
         return []
 
     results = []

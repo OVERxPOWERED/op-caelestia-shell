@@ -8,7 +8,7 @@ LIB="${OP_CAELESTIA_LIB:-/usr/lib/op-caelestia}"
 SHELL_QML="$SHARE/shell.qml"
 
 usage() {
-    cat <<EOF
+    cat <<'EOF'
 op-caelestia [option]
 
   (none)         start the shell
@@ -16,6 +16,7 @@ op-caelestia [option]
   -k, --kill     stop the shell
   -l, --log      show the shell's log
   -v, --version  print the version
+  ipc <args>     run a Quickshell IPC command (e.g. `op-caelestia ipc show`)
   config <cmd>   Hyprland integration: status, plan, apply, restore (see `op-caelestia config -h`)
   -h, --help     this text
 EOF
@@ -64,6 +65,10 @@ case "${1:-}" in
         v="$(pacman -Q op-caelestia-shell 2>/dev/null || pacman -Q op-caelestia-shell-git 2>/dev/null || true)"
         echo "${v:-op-caelestia (not installed from a package)}"
         quickshell --version
+        ;;
+    ipc)
+        shift
+        exec quickshell -p "$SHELL_QML" ipc "$@"
         ;;
     config)
         shift

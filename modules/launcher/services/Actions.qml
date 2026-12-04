@@ -19,8 +19,19 @@ Searcher {
             command: ["autocomplete", "theme"]
         })
 
+    readonly property var aiAction: ({
+            name: Tr.tr("AI Chat"),
+            description: Tr.tr("Chat with local Ollama or cloud AI models"),
+            icon: "auto_awesome",
+            command: ["openAi"]
+        })
+
     function hasAutocomplete(actions: var, name: string): bool {
         return actions.some(a => a.command?.[0] === "autocomplete" && a.command?.[1] === name);
+    }
+
+    function hasCommand(actions: var, cmd: string): bool {
+        return actions.some(a => a.command?.[0] === cmd);
     }
 
     function transformSearch(search: string): string {
@@ -36,7 +47,9 @@ Searcher {
         model: {
             const enableDangerous = GlobalConfig.launcher.enableDangerousActions;
             const actions = [...GlobalConfig.launcher.actions.values];
-            const allActions = root.hasAutocomplete(actions, "theme") ? actions : [...actions, root.themeAction];
+            let allActions = root.hasAutocomplete(actions, "theme") ? actions : [...actions, root.themeAction];
+            if (!root.hasCommand(allActions, "openAi"))
+                allActions = [...allActions, root.aiAction];
             return allActions.filter(a => (a.enabled ?? true) && (enableDangerous || !(a.dangerous ?? false)));
         }
 
@@ -56,7 +69,10 @@ Searcher {
             if (command.length === 0)
                 return;
 
-            if (command[0] === "toggleTransparency" || (command[0] === "autocomplete" && command[1] === "transparency")) {
+            if (command[0] === "openAi") {
+                list.search.text = "";
+                list.screenState.launcherAiMode = true;
+            } else if (command[0] === "toggleTransparency" || (command[0] === "autocomplete" && command[1] === "transparency")) {
                 list.screenState.launcher = false;
                 Colours.toggleTransparency(true);
             } else if (command[0] === "autocomplete" && command.length > 1) {

@@ -1,13 +1,15 @@
 # Keybindings
 
 The shell registers **global shortcuts** with Hyprland under the app id `caelestia`. They do nothing until you bind a key to them.
-Bind them in your Hyprland config:
+
+If you installed the package, `op-caelestia config apply --keybinds` can add the starter binds for you (never overriding keys you already bound). You can also bind any shortcut manually in your Hyprland config:
 
 ```lua
 -- hyprland.lua
 hl.bind("SUPER + Space", hl.dsp.global("caelestia:launcher"), { release = true })
 hl.bind("SUPER + Tab",   hl.dsp.global("caelestia:overview"))
 hl.bind("SUPER + I",     hl.dsp.global("caelestia:nexus"))
+hl.bind("SUPER + V",     hl.dsp.global("caelestia:clipboard"))
 ```
 
 ```ini
@@ -15,6 +17,7 @@ hl.bind("SUPER + I",     hl.dsp.global("caelestia:nexus"))
 bindr = SUPER, Space, global, caelestia:launcher
 bind  = SUPER, Tab,   global, caelestia:overview
 bind  = SUPER, I,     global, caelestia:nexus
+bind  = SUPER, V,     global, caelestia:clipboard
 ```
 
 The key choices above are only examples; use whatever suits you.
@@ -28,6 +31,9 @@ The key choices above are only examples; use whatever suits you.
 | `caelestia:overview` | Open or close the workspace overview |
 | `caelestia:showall` | Toggle launcher, dashboard and OSD together |
 | `caelestia:nexus` | Open or close Nexus, the settings app |
+| `caelestia:clipboard` | Open or close the clipboard history manager |
+| `caelestia:emojis` | Open or close the emoji &amp; symbol picker |
+| `caelestia:voicetype` | Start or finish live voice typing |
 | `caelestia:dashboard` | Toggle the dashboard |
 | `caelestia:sidebar` | Toggle the sidebar (notifications) |
 | `caelestia:utilities` | Toggle utilities (quick toggles) |
@@ -41,9 +47,21 @@ The key choices above are only examples; use whatever suits you.
 
 ## Command line
 
-Everything the shell exposes can also be called from a terminal through Quickshell's IPC, for example:
+Everything the shell exposes can also be called from a terminal through Quickshell's IPC.
+
+For a packaged install (`op-caelestia`):
 
 ```bash
-qs -p ~/.config/quickshell/op-caelestia/shell.qml ipc show           # list all targets and functions
-qs -p ~/.config/quickshell/op-caelestia/shell.qml ipc call nexus open
+op-caelestia ipc show                      # list all targets and functions
+op-caelestia ipc call nexus open           # open Nexus
+op-caelestia ipc call clipboard toggle     # toggle clipboard manager
+op-caelestia ipc call quicknote toggle     # toggle quick notes
+op-caelestia ipc call voicetype toggle     # toggle voice typing
+```
+
+For a local checkout (without the package):
+
+```bash
+./scripts/startup-shell.sh ipc show
+./scripts/startup-shell.sh ipc call nexus open
 ```

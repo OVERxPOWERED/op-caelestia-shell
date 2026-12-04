@@ -788,6 +788,8 @@ Item {
 
                 // 3. Caelestia Wavy Circular Dial + Cycle Dots (like Dashboard Media.qml)
                 Item {
+                    id: dialContainer
+
                     Layout.fillWidth: true
                     Layout.fillHeight: true
 
@@ -799,7 +801,7 @@ Item {
                             id: progressDial
 
                             Layout.alignment: Qt.AlignHCenter
-                            implicitSize: 138
+                            implicitSize: Math.min(182, Math.max(150, dialContainer.height - 22))
                             strokeWidth: 7
                             value: FocusTimer.progress
                             fgColour: FocusTimer.phase === "focus" ? Colours.palette.m3primary : Colours.palette.m3tertiary
@@ -821,13 +823,18 @@ Item {
 
                             ColumnLayout {
                                 anchors.centerIn: parent
+                                width: Math.max(88, progressDial.size - progressDial.thickness - Tokens.padding.large * 2)
                                 spacing: 0
 
                                 StyledText {
-                                    Layout.alignment: Qt.AlignHCenter
+                                    Layout.fillWidth: true
+                                    horizontalAlignment: Text.AlignHCenter
                                     text: FocusTimer.display
                                     color: FocusTimer.phase === "focus" ? Colours.palette.m3primary : Colours.palette.m3tertiary
-                                    font: Tokens.font.clock.size(28).weight(Font.Bold).build()
+                                    font: Tokens.font.clock.size(FocusTimer.display.length > 5 ? 24 : 28).weight(Font.Bold).build()
+                                    fontSizeMode: Text.HorizontalFit
+                                    minimumPointSize: 10
+                                    minimumPixelSize: 12
 
                                     Behavior on color {
                                         enabled: root.initialized
@@ -836,7 +843,9 @@ Item {
                                 }
 
                                 StyledText {
-                                    Layout.alignment: Qt.AlignHCenter
+                                    Layout.fillWidth: true
+                                    horizontalAlignment: Text.AlignHCenter
+                                    elide: Text.ElideRight
                                     text: FocusTimer.phaseLabel
                                     color: Colours.palette.m3onSurfaceVariant
                                     font: Tokens.font.body.small

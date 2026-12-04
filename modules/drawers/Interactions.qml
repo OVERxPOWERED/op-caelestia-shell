@@ -99,7 +99,7 @@ CustomMouseArea {
             if (Config.sidebar.showOnHover)
                 screenState.sidebar = false;
 
-            if (Config.dock?.showOnHover && !panels.dock?.contextMenuOpen)
+            if (Config.dock?.showOnHover && !panels.dock?.contextMenuOpen && !panels.dock?.editMode)
                 dockHideTimer.start();
         }
     }
@@ -247,7 +247,7 @@ CustomMouseArea {
                     dockHideTimer.stop();
                     if (!screenState.dock)
                         screenState.dock = true;
-                } else if (!showDockHover && screenState.dock && !dockHideTimer.running && !panels.dock?.contextMenuOpen) {
+                } else if (!showDockHover && screenState.dock && !dockHideTimer.running && !panels.dock?.contextMenuOpen && !panels.dock?.editMode) {
                     dockHideTimer.start();
                 }
             }

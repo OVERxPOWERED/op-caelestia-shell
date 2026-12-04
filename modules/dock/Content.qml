@@ -29,8 +29,73 @@ Item {
     readonly property real bottomReach: padding + (panels?.borderThickness ?? 0) + 4
 
     property bool editMode: false
+    property bool draggingPinned: false
     readonly property bool contextMenuOpen: contextMenu.expanded
     readonly property real contextMenuHeight: contextMenu.expanded ? contextMenu.menuHeight + padding * 2 : 0
+
+    // Max pinned slots visible while editing so all pinned apps can expand smoothly into view
+    readonly property int maxEditSlots: {
+        const screenW = panels?.width ?? 1400;
+        const runningCount = runningOnlyApps.length;
+        const stride = itemSize + Tokens.spacing.medium;
+        const runningW = runningCount > 0 ? (runningCount * stride + 2 + Tokens.spacing.medium) : 0;
+        const controlsW = itemSize * 2 + Tokens.spacing.medium * 3 + 2;
+        const avail = Math.max(stride * Math.max(1, Config.dock.maxSlots), screenW * 0.88 - padding * 2 - runningW - controlsW);
+        return Math.max(Config.dock.maxSlots, Math.floor((avail + Tokens.spacing.medium) / stride));
+    }
+
+    function dampOvershoot(x: real, max: real): real {
+        return max * Math.tanh(x / Math.max(1, max));
+    }
+
+    function getCurrentVisualOrder(): var {
+        if (typeof visualModel !== "undefined" && visualModel.items) {
+            const arr = [];
+            for (let i = 0; i < visualModel.items.count; i++) {
+                arr.push(visualModel.items.get(i).model.modelData);
+            }
+            return arr;
+        }
+        return [...GlobalConfig.dock.pinnedApps];
+    }
+
+    function commitVisualOrder(): void {
+        const arr = getCurrentVisualOrder();
+        const cur = GlobalConfig.dock.pinnedApps;
+        if (arr.length !== cur.length || arr.some((v, idx) => v !== cur[idx])) {
+            GlobalConfig.dock.pinnedApps = arr;
+        }
+    }
+
+    function removePinnedAtVisualIndex(visualIndex: int): void {
+        const arr = getCurrentVisualOrder();
+        if (visualIndex >= 0 && visualIndex < arr.length) {
+            arr.splice(visualIndex, 1);
+            GlobalConfig.dock.pinnedApps = arr;
+        }
+    }
+
+    function pinAppById(appId: string): void {
+        if (!appId) return;
+        const arr = getCurrentVisualOrder();
+        if (!arr.includes(appId)) {
+            arr.push(appId);
+            GlobalConfig.dock.pinnedApps = arr;
+        }
+    }
+
+    function openAddAppPicker(): void {
+        commitVisualOrder();
+        root.screenState.launcherPickCallback = (app) => {
+            let arr = [...GlobalConfig.dock.pinnedApps];
+            if (!arr.includes(app.id)) {
+                arr.push(app.id);
+                GlobalConfig.dock.pinnedApps = arr;
+            }
+        };
+        root.screenState.launcher = true;
+        root.screenState.dock = false;
+    }
 
     property var updateMenuContext: null
 
@@ -90,18 +155,16 @@ Item {
 
     onEditModeChanged: {
         if (!editMode) {
-            if (typeof visualModel !== "undefined" && visualModel.items) {
-                let arr = [];
-                for (let i = 0; i < visualModel.items.count; i++) {
-                    arr.push(visualModel.items.get(i).model.modelData);
-                }
-                GlobalConfig.dock.pinnedApps = arr;
-            }
+            draggingPinned = false;
+            commitVisualOrder();
+        }
+        if (typeof scrollResetAnim !== "undefined" && listView.contentX !== 0) {
+            scrollResetAnim.restart();
         }
     }
 
-    implicitWidth: row.implicitWidth + padding * 2
-    implicitHeight: row.implicitHeight + padding * 2
+    implicitWidth: mainRow.implicitWidth + padding * 2
+    implicitHeight: mainRow.implicitHeight + padding * 2
 
     property real dockHoverX: -1
     readonly property bool dockHovered: !editMode && dockHoverHandler.hovered
@@ -295,8 +358,8 @@ Item {
                 newApps.splice(index, 1);
                 GlobalConfig.dock.pinnedApps = newApps;
             }});
-            items.push({ text: qsTr("Edit"), icon: "edit", action: () => {
-                root.editMode = true;
+            items.push({ text: root.editMode ? qsTr("Done Editing") : qsTr("Edit"), icon: root.editMode ? "check" : "edit", action: () => {
+                root.editMode = !root.editMode;
             }});
             items.push({ text: qsTr("Add App"), icon: "add_circle_outline", action: () => {
                 root.screenState.launcherPickCallback = (app) => {
@@ -410,8 +473,8 @@ Item {
             root.screenState.launcher = true;
             root.screenState.dock = false;
         }});
-        items.push({ text: qsTr("Edit Dock"), icon: "edit", action: () => {
-            root.editMode = true;
+        items.push({ text: root.editMode ? qsTr("Done Editing") : qsTr("Edit Dock"), icon: root.editMode ? "check" : "edit", action: () => {
+            root.editMode = !root.editMode;
         }});
 
         openContextMenuAt(sourceItem, mouseX, mouseY, items);
@@ -454,10 +517,10 @@ Item {
     Item {
         id: dockHoverZone
 
-        anchors.top: row.top
-        anchors.left: row.left
-        anchors.right: row.right
-        anchors.bottom: row.bottom
+        anchors.top: mainRow.top
+        anchors.left: mainRow.left
+        anchors.right: mainRow.right
+        anchors.bottom: mainRow.bottom
         anchors.bottomMargin: -root.bottomReach
         z: 50
 
@@ -480,11 +543,12 @@ Item {
     MouseArea {
         id: bottomEdgeClickArea
 
-        anchors.top: row.bottom
-        anchors.left: row.left
-        anchors.right: row.right
+        anchors.top: mainRow.bottom
+        anchors.left: mainRow.left
+        anchors.right: mainRow.right
         height: root.bottomReach
-        hoverEnabled: true
+        enabled: !root.editMode
+        hoverEnabled: !root.editMode
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         cursorShape: (!root.editMode && root.bottomEdgeTarget !== null) ? Qt.PointingHandCursor : undefined
         z: 10
@@ -526,9 +590,14 @@ Item {
     // ── Main layout ─────────────────────────────────────────────────
 
     Row {
-        id: row
+        id: mainRow
 
         anchors.centerIn: parent
+        spacing: 0
+
+    Row {
+        id: row
+
         spacing: Tokens.spacing.medium
 
         // ── Pinned apps ─────────────────────────────────────────────
@@ -536,12 +605,20 @@ Item {
         Item {
             id: pinnedContainer
 
-            readonly property int visibleSlots: Math.min(listView.count, Math.max(1, Config.dock.maxSlots))
-            width: listView.count > 0 ? visibleSlots * root.itemSize + Math.max(0, visibleSlots - 1) * Tokens.spacing.medium : 0
+            readonly property int targetSlots: root.editMode
+                ? Math.min(listView.count, root.maxEditSlots)
+                : Math.min(listView.count, Math.max(1, Config.dock.maxSlots))
+            width: listView.count > 0 ? targetSlots * root.itemSize + Math.max(0, targetSlots - 1) * Tokens.spacing.medium : 0
             height: root.itemSize
 
+            Behavior on width {
+                Anim {
+                    type: Anim.DefaultSpatial
+                }
+            }
+
             // Clip wrapper gives magnified icons full top/bottom/edge headroom while still clipping
-            // offscreen scrolled slots cleanly on the left/right when count > maxSlots.
+            // offscreen scrolled slots cleanly on the left/right when count > visible slots.
             Item {
                 id: pinnedClipWrapper
 
@@ -553,7 +630,7 @@ Item {
                 y: -root.magTopHeadroom
                 width: pinnedContainer.width + leftPad + rightPad
                 height: root.itemSize + root.magTopHeadroom + root.magBottomHeadroom
-                clip: listView.count > Config.dock.maxSlots
+                clip: !root.draggingPinned && (listView.count > pinnedContainer.targetSlots || pinnedContainer.width < listView.contentWidth - 1)
 
                 ListView {
                     id: listView
@@ -563,208 +640,335 @@ Item {
                     height: pinnedClipWrapper.height
                     orientation: ListView.Horizontal
                     spacing: Tokens.spacing.medium
-                    interactive: count > Config.dock.maxSlots
+                    interactive: !root.draggingPinned && count > pinnedContainer.targetSlots
                     clip: false
 
-                displaced: Transition {
-                    Anim { properties: "x,y" }
-                }
+                    Anim {
+                        id: scrollResetAnim
+                        target: listView
+                        property: "contentX"
+                        to: 0
+                        type: Anim.DefaultSpatial
+                    }
 
-                model: DelegateModel {
-                    id: visualModel
-                    model: GlobalConfig.dock.pinnedApps
-
-                    delegate: DropArea {
-                        id: delegateRoot
-                        width: root.itemSize
-                        height: listView.height
-
-                    required property string modelData
-                    required property int index
-
-                    readonly property var entry: root.getAppEntry(modelData)
-                    readonly property var instances: root.toplevelsByEntryId[modelData] ?? []
-                    readonly property int instanceCount: instances.length
-
-                    keys: ["dockItem"]
-
-                    onEntered: (drag) => {
-                        if (drag.source.visualIndex !== undefined) {
-                            let from = drag.source.visualIndex;
-                            let to = delegateRoot.DelegateModel.itemsIndex;
-                            if (from !== to) {
-                                visualModel.items.move(from, to);
-                            }
+                    displaced: Transition {
+                        Anim {
+                            properties: "x"
+                            type: Anim.DefaultSpatial
                         }
                     }
 
-                    Item {
-                        id: contentItem
-                        width: root.itemSize
-                        height: root.itemSize
+                    model: DelegateModel {
+                        id: visualModel
+                        model: GlobalConfig.dock.pinnedApps
 
-                        readonly property real itemCenterX: delegateRoot.x - listView.contentX + root.itemSize / 2
-                        readonly property real magScale: root.getMagnificationScale(itemCenterX)
+                        delegate: Item {
+                            id: delegateRoot
+                            width: root.itemSize
+                            height: listView.height
+                            z: held || returnAnim.running ? 50 : Math.round((contentItem.magScale - 1.0) * 100)
 
-                        scale: magScale
-                        y: root.magTopHeadroom - (magScale - 1.0) * height * 0.45
-                        z: Math.round((magScale - 1.0) * 100)
+                            required property string modelData
+                            required property int index
 
-                        Behavior on scale {
-                            NumberAnimation { duration: 120; easing.type: Easing.OutQuad }
-                        }
-                        Behavior on y {
-                            NumberAnimation { duration: 120; easing.type: Easing.OutQuad }
-                        }
+                            readonly property var entry: root.getAppEntry(modelData)
+                            readonly property var instances: root.toplevelsByEntryId[modelData] ?? []
+                            readonly property int instanceCount: instances.length
 
-                        Drag.active: dragHandler.active
-                        Drag.source: contentItem
-                        Drag.keys: ["dockItem"]
-                        property int visualIndex: delegateRoot.DelegateModel.itemsIndex
+                            property bool held: false
+                            property real grabOffset: 0
+                            property real dragContentX: 0
 
-                        DragHandler {
-                            id: dragHandler
-                            enabled: root.editMode
-                            target: contentItem
-                            xAxis.enabled: true
-                            yAxis.enabled: false
-                        }
-
-                        states: [
-                            State {
-                                when: dragHandler.active
-                                ParentChange {
-                                    target: contentItem
-                                    parent: listView
-                                }
-                                AnchorChanges {
-                                    target: contentItem
-                                    anchors.horizontalCenter: undefined
-                                    anchors.verticalCenter: undefined
-                                }
-                                PropertyChanges {
-                                    target: contentItem
-                                    opacity: 0.8
-                                    z: 10
-                                }
-                            }
-                        ]
-
-                        // Item background
-                        StyledRect {
-                            anchors.fill: parent
-                            radius: Tokens.rounding.large
-                            color: Colours.tPalette.m3surfaceContainer
-
-                            Elevation {
-                                anchors.fill: parent
-                                radius: parent.radius
-                                z: -1
-                                visible: !GameMode.enabled
-                                level: 1
-                            }
-
-                            GlassRim {
-                                z: 2
-                                radius: parent.radius
-                            }
-                        }
-
-                        StateLayer {
-                            radius: Tokens.rounding.large
-                            anchors.fill: parent
-                            manualHoverOverride: root.bottomEdgeHoveredPinnedIdx === delegateRoot.index
-                            manualPressOverride: root.bottomEdgeHoveredPinnedIdx === delegateRoot.index && bottomEdgeClickArea.pressed && (bottomEdgeClickArea.pressedButtons & Qt.LeftButton) !== 0
-                            onClicked: root.activatePinnedApp(delegateRoot.index)
-                            onPressAndHold: root.editMode = true
-                        }
-
-                        // Right-click for context menu
-                        MouseArea {
-                            anchors.fill: parent
-                            acceptedButtons: Qt.RightButton
-                            onClicked: (mouse) => {
-                                root.openPinnedAppMenu(contentItem, mouse.x, mouse.y, delegateRoot.modelData, delegateRoot.index);
-                            }
-                        }
-
-                        IconImage {
-                            asynchronous: true
-                            source: Quickshell.iconPath(entry?.icon, "image-missing")
-                            width: root.iconSize
-                            height: root.iconSize
-                            anchors.centerIn: parent
-                        }
-
-                        // Running instance count badge
-                        Rectangle {
-                            visible: delegateRoot.instanceCount > 0 && !root.editMode
-                            anchors.bottom: parent.bottom
-                            anchors.right: parent.right
-                            anchors.bottomMargin: -2
-                            anchors.rightMargin: -2
-                            width: Math.max(badgeText.implicitWidth + 8, height)
-                            height: badgeText.implicitHeight + 4
-                            radius: height / 2
-                            color: Colours.palette.m3tertiary
-                            border.width: 2
-                            border.color: Colours.palette.m3surface
-                            z: 5
-
-                            StyledText {
-                                id: badgeText
-                                anchors.centerIn: parent
-                                text: delegateRoot.instanceCount
-                                color: Colours.palette.m3onTertiary
-                                font: Tokens.font.label.small
-                            }
-                        }
-
-                        // Edit mode overlay (remove button)
-                        Rectangle {
-                            visible: root.editMode
-                            width: root.iconSize * 0.4
-                            height: width
-                            radius: width / 2
-                            anchors.top: parent.top
-                            anchors.right: parent.right
-                            anchors.topMargin: -width / 4
-                            anchors.rightMargin: -width / 4
-                            z: 10
-
-                            color: Colours.palette.m3error
-                            border.width: 2
-                            border.color: Colours.palette.m3surface
-
-                            MaterialIcon {
-                                anchors.centerIn: parent
-                                text: "remove"
-                                color: Colours.palette.m3onError
-                                fontStyle: Tokens.font.icon.small
-                            }
-
+                            // Drag-to-reorder controller in edit mode (stays locked to slot,
+                            // while contentItem tracks cursor smoothly in listView.contentItem coords).
                             MouseArea {
-                                anchors.fill: parent
-                                onClicked: {
-                                    let newApps = [...GlobalConfig.dock.pinnedApps];
-                                    newApps.splice(index, 1);
-                                    GlobalConfig.dock.pinnedApps = newApps;
+                                id: editDragArea
+                                x: 0
+                                y: root.magTopHeadroom
+                                width: root.itemSize
+                                height: root.itemSize
+                                z: -1
+                                enabled: root.editMode
+                                hoverEnabled: root.editMode
+                                preventStealing: true
+                                acceptedButtons: Qt.LeftButton
+                                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+
+                                onPressed: (mouse) => {
+                                    returnAnim.stop();
+                                    const startX = editDragArea.mapToItem(listView.contentItem, mouse.x, 0).x;
+                                    delegateRoot.grabOffset = startX - delegateRoot.x;
+                                    delegateRoot.dragContentX = startX;
+                                    delegateRoot.held = true;
+                                    root.draggingPinned = true;
+
+                                    contentItem.x = Qt.binding(() => {
+                                        const stride = root.itemSize + Tokens.spacing.medium;
+                                        const maxLeft = Math.max(0, (visualModel.items.count - 1) * stride);
+                                        const maxOvershoot = Tokens.padding.large * 1.5;
+                                        const rawLeft = delegateRoot.dragContentX - delegateRoot.grabOffset;
+                                        let clampedLeft = rawLeft;
+                                        if (rawLeft < 0)
+                                            clampedLeft = -root.dampOvershoot(-rawLeft, maxOvershoot);
+                                        else if (rawLeft > maxLeft)
+                                            clampedLeft = maxLeft + root.dampOvershoot(rawLeft - maxLeft, maxOvershoot);
+                                        return clampedLeft - delegateRoot.x;
+                                    });
+                                }
+
+                                onPositionChanged: (mouse) => {
+                                    if (!delegateRoot.held)
+                                        return;
+                                    const curX = editDragArea.mapToItem(listView.contentItem, mouse.x, 0).x;
+                                    delegateRoot.dragContentX = curX;
+
+                                    const stride = root.itemSize + Tokens.spacing.medium;
+                                    const centerX = (curX - delegateRoot.grabOffset) + root.itemSize / 2;
+                                    const targetIdx = Math.max(0, Math.min(visualModel.items.count - 1, Math.floor(centerX / stride)));
+                                    const fromIdx = delegateRoot.DelegateModel.itemsIndex;
+                                    if (targetIdx !== fromIdx) {
+                                        visualModel.items.move(fromIdx, targetIdx);
+                                    }
+                                }
+
+                                function finishDrag(): void {
+                                    if (!delegateRoot.held)
+                                        return;
+                                    contentItem.x = contentItem.x;
+                                    delegateRoot.held = false;
+                                    root.draggingPinned = false;
+                                    returnAnim.restart();
+                                }
+
+                                onReleased: finishDrag()
+                                onCanceled: finishDrag()
+                            }
+
+                            Anim {
+                                id: returnAnim
+                                target: contentItem
+                                property: "x"
+                                to: 0
+                                type: Anim.FastSpatial
+                            }
+
+                            Item {
+                                id: contentItem
+                                width: root.itemSize
+                                height: root.itemSize
+
+                                readonly property real itemCenterX: delegateRoot.x - listView.contentX + root.itemSize / 2
+                                readonly property real magScale: root.getMagnificationScale(itemCenterX)
+                                readonly property bool shouldWobble: root.editMode && !delegateRoot.held
+
+                                scale: delegateRoot.held ? 1.12 : (root.editMode ? 0.94 : magScale)
+                                y: delegateRoot.held
+                                    ? (root.magTopHeadroom - 8)
+                                    : (root.magTopHeadroom - (magScale - 1.0) * height * 0.45)
+
+                                onShouldWobbleChanged: {
+                                    if (shouldWobble) {
+                                        resetRotationAnim.stop();
+                                        wobbleAnim.restart();
+                                    } else {
+                                        wobbleAnim.stop();
+                                        resetRotationAnim.restart();
+                                    }
+                                }
+
+                                Component.onCompleted: {
+                                    if (shouldWobble)
+                                        wobbleAnim.start();
+                                }
+
+                                Behavior on scale {
+                                    Anim {
+                                        type: Anim.FastSpatial
+                                    }
+                                }
+                                Behavior on y {
+                                    Anim {
+                                        type: Anim.FastSpatial
+                                    }
+                                }
+
+                                // Organic staggered wobble in edit mode; always resets smoothly to 0° when stopped
+                                SequentialAnimation {
+                                    id: wobbleAnim
+                                    loops: Animation.Infinite
+                                    readonly property real dir: (delegateRoot.index % 2 === 0) ? 1 : -1
+                                    readonly property int halfDur: 130 + (delegateRoot.index % 3) * 18
+
+                                    NumberAnimation {
+                                        target: contentItem
+                                        property: "rotation"
+                                        to: 2.2 * wobbleAnim.dir
+                                        duration: wobbleAnim.halfDur
+                                        easing.type: Easing.InOutSine
+                                    }
+                                    NumberAnimation {
+                                        target: contentItem
+                                        property: "rotation"
+                                        to: -2.2 * wobbleAnim.dir
+                                        duration: wobbleAnim.halfDur * 2
+                                        easing.type: Easing.InOutSine
+                                    }
+                                    NumberAnimation {
+                                        target: contentItem
+                                        property: "rotation"
+                                        to: 0
+                                        duration: wobbleAnim.halfDur
+                                        easing.type: Easing.InOutSine
+                                    }
+                                }
+
+                                Anim {
+                                    id: resetRotationAnim
+                                    target: contentItem
+                                    property: "rotation"
+                                    to: 0
+                                    type: Anim.FastSpatial
+                                }
+
+                                // Item background with morphing radius, border, and elevation in edit/drag states
+                                StyledRect {
+                                    id: tileBg
+                                    anchors.fill: parent
+                                    radius: delegateRoot.held ? Tokens.rounding.extraLarge : Tokens.rounding.large
+                                    color: delegateRoot.held
+                                        ? Colours.layer(Colours.tPalette.m3surfaceContainer, 2)
+                                        : Colours.tPalette.m3surfaceContainer
+                                    border.width: delegateRoot.held ? 2 : (root.editMode ? 1 : 0)
+                                    border.color: delegateRoot.held
+                                        ? Colours.palette.m3primary
+                                        : Qt.alpha(Colours.palette.m3outlineVariant, 0.75)
+
+                                    Behavior on radius {
+                                        Anim { type: Anim.FastSpatial }
+                                    }
+                                    Behavior on border.width {
+                                        Anim { type: Anim.DefaultEffects }
+                                    }
+                                    Behavior on border.color {
+                                        CAnim {}
+                                    }
+
+                                    Elevation {
+                                        anchors.fill: parent
+                                        radius: parent.radius
+                                        z: -1
+                                        visible: !GameMode.enabled
+                                        level: delegateRoot.held ? 3 : 1
+                                    }
+
+                                    GlassRim {
+                                        z: 2
+                                        radius: parent.radius
+                                    }
+                                }
+
+                                StateLayer {
+                                    radius: tileBg.radius
+                                    anchors.fill: parent
+                                    disabled: root.editMode
+                                    manualHoverOverride: !root.editMode && root.bottomEdgeHoveredPinnedIdx === delegateRoot.index
+                                    manualPressOverride: !root.editMode && root.bottomEdgeHoveredPinnedIdx === delegateRoot.index && bottomEdgeClickArea.pressed && (bottomEdgeClickArea.pressedButtons & Qt.LeftButton) !== 0
+                                    onClicked: root.activatePinnedApp(delegateRoot.DelegateModel.itemsIndex)
+                                    onPressAndHold: root.editMode = true
+                                }
+
+                                // Right-click for context menu
+                                MouseArea {
+                                    anchors.fill: parent
+                                    enabled: !delegateRoot.held
+                                    acceptedButtons: Qt.RightButton
+                                    onClicked: (mouse) => {
+                                        root.openPinnedAppMenu(contentItem, mouse.x, mouse.y, delegateRoot.modelData, delegateRoot.DelegateModel.itemsIndex);
+                                    }
+                                }
+
+                                IconImage {
+                                    asynchronous: true
+                                    source: Quickshell.iconPath(delegateRoot.entry?.icon, "image-missing")
+                                    width: root.iconSize
+                                    height: root.iconSize
+                                    anchors.centerIn: parent
+                                }
+
+                                // Running instance count badge (morphs out smoothly in edit mode)
+                                Rectangle {
+                                    readonly property bool shown: delegateRoot.instanceCount > 0 && !root.editMode
+                                    visible: opacity > 0.01
+                                    opacity: shown ? 1 : 0
+                                    scale: shown ? 1 : 0.4
+                                    anchors.bottom: parent.bottom
+                                    anchors.right: parent.right
+                                    anchors.bottomMargin: -2
+                                    anchors.rightMargin: -2
+                                    width: Math.max(badgeText.implicitWidth + 8, height)
+                                    height: badgeText.implicitHeight + 4
+                                    radius: height / 2
+                                    color: Colours.palette.m3tertiary
+                                    border.width: 2
+                                    border.color: Colours.palette.m3surface
+                                    z: 5
+
+                                    Behavior on opacity { Anim { type: Anim.FastEffects } }
+                                    Behavior on scale { Anim { type: Anim.FastSpatial } }
+
+                                    StyledText {
+                                        id: badgeText
+                                        anchors.centerIn: parent
+                                        text: delegateRoot.instanceCount
+                                        color: Colours.palette.m3onTertiary
+                                        font: Tokens.font.label.small
+                                    }
+                                }
+
+                                // Edit mode remove badge (springs in/out smoothly)
+                                Rectangle {
+                                    id: removeBadge
+                                    readonly property bool shown: root.editMode && !delegateRoot.held
+                                    visible: opacity > 0.01
+                                    opacity: shown ? 1 : 0
+                                    scale: shown ? (removeMouse.pressed ? 0.9 : (removeMouse.containsMouse ? 1.15 : 1.0)) : 0.3
+                                    width: Math.max(20, root.iconSize * 0.44)
+                                    height: width
+                                    radius: width / 2
+                                    anchors.top: parent.top
+                                    anchors.right: parent.right
+                                    anchors.topMargin: -width * 0.28
+                                    anchors.rightMargin: -width * 0.28
+                                    z: 15
+
+                                    color: Colours.palette.m3error
+                                    border.width: 2
+                                    border.color: Colours.palette.m3surface
+
+                                    Behavior on opacity { Anim { type: Anim.FastEffects } }
+                                    Behavior on scale { Anim { type: Anim.FastSpatial } }
+
+                                    MaterialIcon {
+                                        anchors.centerIn: parent
+                                        text: "remove"
+                                        color: Colours.palette.m3onError
+                                        fontStyle: Tokens.font.icon.small
+                                    }
+
+                                    MouseArea {
+                                        id: removeMouse
+                                        anchors.fill: parent
+                                        anchors.margins: -3
+                                        enabled: removeBadge.shown
+                                        hoverEnabled: removeBadge.shown
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.removePinnedAtVisualIndex(delegateRoot.DelegateModel.itemsIndex)
+                                    }
                                 }
                             }
                         }
-
-                        // Subtle wobble animation in edit mode
-                        SequentialAnimation on rotation {
-                            running: root.editMode && !dragHandler.active
-                            loops: Animation.Infinite
-                            Anim { from: 0; to: 3; duration: 150; type: Anim.DefaultEffects }
-                            Anim { from: 3; to: -3; duration: 300; type: Anim.DefaultEffects }
-                            Anim { from: -3; to: 0; duration: 150; type: Anim.DefaultEffects }
-                        }
                     }
                 }
-            }
-            }
             }
         }
 
@@ -811,15 +1015,15 @@ Item {
                 readonly property real itemCenterX: runningStartX + runningItem.index * (root.itemSize + Tokens.spacing.medium) + root.itemSize / 2
                 readonly property real magScale: root.getMagnificationScale(itemCenterX)
 
-                scale: magScale
-                y: -(magScale - 1.0) * height * 0.45
+                scale: root.editMode ? 0.94 : magScale
+                y: root.editMode ? 0 : -(magScale - 1.0) * height * 0.45
                 z: Math.round((magScale - 1.0) * 100)
 
                 Behavior on scale {
-                    NumberAnimation { duration: 120; easing.type: Easing.OutQuad }
+                    Anim { type: Anim.FastSpatial }
                 }
                 Behavior on y {
-                    NumberAnimation { duration: 120; easing.type: Easing.OutQuad }
+                    Anim { type: Anim.FastSpatial }
                 }
 
                 // Item background
@@ -845,8 +1049,9 @@ Item {
                 StateLayer {
                     radius: Tokens.rounding.large
                     anchors.fill: parent
-                    manualHoverOverride: root.bottomEdgeHoveredRunningIdx === runningItem.index
-                    manualPressOverride: root.bottomEdgeHoveredRunningIdx === runningItem.index && bottomEdgeClickArea.pressed && (bottomEdgeClickArea.pressedButtons & Qt.LeftButton) !== 0
+                    disabled: root.editMode
+                    manualHoverOverride: !root.editMode && root.bottomEdgeHoveredRunningIdx === runningItem.index
+                    manualPressOverride: !root.editMode && root.bottomEdgeHoveredRunningIdx === runningItem.index && bottomEdgeClickArea.pressed && (bottomEdgeClickArea.pressedButtons & Qt.LeftButton) !== 0
                     onClicked: root.activateRunningApp(runningItem.index)
                     onPressAndHold: root.editMode = true
                 }
@@ -870,7 +1075,10 @@ Item {
 
                 // Running instance count badge
                 Rectangle {
-                    visible: runningItem.toplevels.length > 0
+                    readonly property bool shown: runningItem.toplevels.length > 0 && !root.editMode
+                    visible: opacity > 0.01
+                    opacity: shown ? 1 : 0
+                    scale: shown ? 1 : 0.4
                     anchors.bottom: parent.bottom
                     anchors.right: parent.right
                     anchors.bottomMargin: -2
@@ -883,6 +1091,9 @@ Item {
                     border.color: Colours.palette.m3surface
                     z: 5
 
+                    Behavior on opacity { Anim { type: Anim.FastEffects } }
+                    Behavior on scale { Anim { type: Anim.FastSpatial } }
+
                     StyledText {
                         id: runBadgeText
                         anchors.centerIn: parent
@@ -891,29 +1102,67 @@ Item {
                         font: Tokens.font.label.small
                     }
                 }
+
+                // Edit mode quick-pin badge for running-only apps
+                Rectangle {
+                    id: pinBadge
+                    readonly property bool shown: root.editMode && !!runningItem.appEntry?.id
+                    visible: opacity > 0.01
+                    opacity: shown ? 1 : 0
+                    scale: shown ? (pinMouse.pressed ? 0.9 : (pinMouse.containsMouse ? 1.15 : 1.0)) : 0.3
+                    width: Math.max(20, root.iconSize * 0.44)
+                    height: width
+                    radius: width / 2
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    anchors.topMargin: -width * 0.28
+                    anchors.rightMargin: -width * 0.28
+                    z: 15
+
+                    color: Colours.palette.m3primary
+                    border.width: 2
+                    border.color: Colours.palette.m3surface
+
+                    Behavior on opacity { Anim { type: Anim.FastEffects } }
+                    Behavior on scale { Anim { type: Anim.FastSpatial } }
+
+                    MaterialIcon {
+                        anchors.centerIn: parent
+                        text: "add"
+                        color: Colours.palette.m3onPrimary
+                        fontStyle: Tokens.font.icon.small
+                    }
+
+                    MouseArea {
+                        id: pinMouse
+                        anchors.fill: parent
+                        anchors.margins: -3
+                        enabled: pinBadge.shown
+                        hoverEnabled: pinBadge.shown
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.pinAppById(runningItem.appEntry.id)
+                    }
+                }
             }
         }
 
         // ── Add button (only when dock is completely empty) ─────────
 
-        Item {
+        StyledRect {
             width: root.itemSize
             height: root.itemSize
             visible: !root.hasContent && !root.editMode
+            radius: Tokens.rounding.large
+            color: Colours.tPalette.m3surfaceContainer
+
+            GlassRim {
+                z: 2
+                radius: parent.radius
+            }
 
             StateLayer {
-                radius: Tokens.rounding.large
-                onClicked: {
-                    root.screenState.launcherPickCallback = (app) => {
-                        let arr = [...GlobalConfig.dock.pinnedApps];
-                        if (!arr.includes(app.id)) {
-                            arr.push(app.id);
-                            GlobalConfig.dock.pinnedApps = arr;
-                        }
-                    };
-                    root.screenState.launcher = true;
-                    root.screenState.dock = false;
-                }
+                radius: parent.radius
+                onClicked: root.openAddAppPicker()
             }
 
             MaterialIcon {
@@ -923,26 +1172,116 @@ Item {
                 anchors.centerIn: parent
             }
         }
+    }
 
-        // ── Edit button (only when dock is empty, or in edit mode) ──
+    // ── Morphing Edit Mode action cluster (Add + Done) ──────────────
 
-        Item {
-            width: root.itemSize
-            height: root.itemSize
-            visible: !root.hasContent || root.editMode
+    Item {
+        id: editControls
 
-            StateLayer {
-                radius: Tokens.rounding.large
-                onClicked: root.editMode = !root.editMode
-            }
+        readonly property real targetWidth: root.editMode ? (editControlsRow.implicitWidth + Tokens.spacing.medium) : 0
 
-            MaterialIcon {
-                text: root.editMode ? "check" : "edit"
-                color: Colours.palette.m3onSurface
-                fontStyle: Tokens.font.icon.large
-                anchors.centerIn: parent
+        width: targetWidth
+        height: root.itemSize
+        visible: width > 0.5 || root.editMode
+        opacity: root.editMode ? 1 : 0
+        clip: true
+
+        Behavior on width {
+            Anim {
+                type: Anim.DefaultSpatial
             }
         }
+
+        Behavior on opacity {
+            Anim {
+                type: Anim.DefaultEffects
+            }
+        }
+
+        Row {
+            id: editControlsRow
+
+            x: Tokens.spacing.medium
+            height: parent.height
+            spacing: Tokens.spacing.small
+
+            Rectangle {
+                width: 2
+                height: root.itemSize * 0.5
+                y: (root.itemSize - height) / 2
+                radius: 1
+                color: Colours.palette.m3outlineVariant
+                opacity: 0.6
+            }
+
+            // Add App button (tonal pill)
+            StyledRect {
+                id: editAddBtn
+                width: root.itemSize
+                height: root.itemSize
+                radius: editAddLayer.pressed ? Tokens.rounding.medium : Tokens.rounding.large
+                color: Colours.palette.m3secondaryContainer
+                scale: root.editMode ? (editAddLayer.pressed ? 0.92 : 1.0) : 0.7
+
+                Behavior on radius { Anim { type: Anim.FastSpatial } }
+                Behavior on scale { Anim { type: Anim.FastSpatial } }
+
+                GlassRim {
+                    z: 2
+                    radius: parent.radius
+                }
+
+                StateLayer {
+                    id: editAddLayer
+                    radius: parent.radius
+                    color: Colours.palette.m3onSecondaryContainer
+                    disabled: !root.editMode
+                    onClicked: root.openAddAppPicker()
+                }
+
+                MaterialIcon {
+                    text: "add"
+                    color: Colours.palette.m3onSecondaryContainer
+                    fontStyle: Tokens.font.icon.large
+                    anchors.centerIn: parent
+                }
+            }
+
+            // Done editing button (filled primary pill)
+            StyledRect {
+                id: editDoneBtn
+                width: root.itemSize
+                height: root.itemSize
+                radius: editDoneLayer.pressed ? Tokens.rounding.medium : Tokens.rounding.full
+                color: Colours.palette.m3primary
+                scale: root.editMode ? (editDoneLayer.pressed ? 0.92 : 1.0) : 0.7
+
+                Behavior on radius { Anim { type: Anim.FastSpatial } }
+                Behavior on scale { Anim { type: Anim.FastSpatial } }
+
+                GlassRim {
+                    z: 2
+                    radius: parent.radius
+                }
+
+                StateLayer {
+                    id: editDoneLayer
+                    radius: parent.radius
+                    color: Colours.palette.m3onPrimary
+                    disabled: !root.editMode
+                    onClicked: root.editMode = false
+                }
+
+                MaterialIcon {
+                    text: "check"
+                    color: Colours.palette.m3onPrimary
+                    fontStyle: Tokens.font.icon.large
+                    anchors.centerIn: parent
+                }
+            }
+        }
+    }
     }
 
     // ── Context menu ────────────────────────────────────────────────

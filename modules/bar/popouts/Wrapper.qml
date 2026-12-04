@@ -84,9 +84,14 @@ Item {
         }
     }
 
+    HoverHandler {
+        id: hoverHandler
+    }
+
     PopoutState {
         id: popoutState
 
+        hovered: hoverHandler.hovered && root.hasCurrent
         onDetachRequested: mode => root.detach(mode)
     }
 

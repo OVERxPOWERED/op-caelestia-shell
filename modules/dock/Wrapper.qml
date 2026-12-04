@@ -15,6 +15,7 @@ Item {
     readonly property bool shouldBeActive: screenState.dock && Config.dock.enabled
 
     property real offsetScale: shouldBeActive ? 0 : 1
+    readonly property real openScale: Math.max(0.8, 1 - 0.14 * offsetScale)
     property bool editMode: false
     property bool contextMenuOpen: false
     property real contextMenuHeight: 0
@@ -42,6 +43,8 @@ Item {
 
         anchors.top: parent.top
         anchors.horizontalCenter: parent.horizontalCenter
+        transformOrigin: Item.Bottom
+        scale: root.openScale
 
         active: root.shouldBeActive || root.visible
 

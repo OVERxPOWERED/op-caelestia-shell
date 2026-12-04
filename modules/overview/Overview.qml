@@ -44,6 +44,7 @@ Scope {
 
                     OverviewContent {
                         id: content
+
                         anchors.fill: parent
                         screen: win.screen
 
@@ -57,19 +58,19 @@ Scope {
     }
 
     IpcHandler {
-        target: "overview"
-
         function open(): void {
             const s = ShellState.forActive();
-            if (s) {
+            if (s && !s.overview) {
                 OverviewState.reset();
                 s.overview = true;
             }
         }
 
         function close(): void {
-            const s = ShellState.forActive();
-            if (s) s.overview = false;
+            for (const screen of Quickshell.screens) {
+                const s = ShellState.forScreen(screen);
+                if (s) s.overview = false;
+            }
         }
 
         function toggle(): void {
@@ -83,5 +84,7 @@ Scope {
         function tab(tabIndex: int): void {
             OverviewState.activeTab = tabIndex;
         }
+
+        target: "overview"
     }
 }

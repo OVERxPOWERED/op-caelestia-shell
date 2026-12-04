@@ -63,6 +63,9 @@ CustomMouseArea {
             return;
         if (event.x < bar.implicitWidth) {
             bar.handleWheel(event.y, event.angleDelta);
+        } else if (screenState.dock && Config.dock?.enabled && Config.dock?.scrollToLauncher && inBottomPanel(panels.dock, event.x, event.y)) {
+            screenState.launcher = true;
+            screenState.dock = false;
         }
     }
 

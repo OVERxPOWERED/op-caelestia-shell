@@ -23,6 +23,7 @@ Item {
     readonly property int rounding: Tokens.rounding.extraLarge
     readonly property int itemSize: Tokens.sizes.launcher.itemHeight * 1.2
     readonly property int iconSize: itemSize * 0.7
+    readonly property real bottomReach: padding + (panels?.borderThickness ?? 0) + 4
 
     property bool editMode: false
     readonly property bool contextMenuOpen: contextMenu.expanded
@@ -111,13 +112,19 @@ Item {
         return 1.0 + 0.25 * factor;
     }
 
-    WheelHandler {
-        target: null
-        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-        onWheel: (event) => {
-            if (GlobalConfig.dock.scrollToLauncher && event.angleDelta.y !== 0) {
-                root.screenState.launcher = true;
-                root.screenState.dock = false;
+    Item {
+        anchors.fill: parent
+        anchors.bottomMargin: -root.bottomReach
+        z: 100
+
+        WheelHandler {
+            target: null
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: (event) => {
+                if (GlobalConfig.dock.scrollToLauncher && event.angleDelta.y !== 0) {
+                    root.screenState.launcher = true;
+                    root.screenState.dock = false;
+                }
             }
         }
     }
@@ -363,6 +370,7 @@ Item {
     // Long-press on empty dock space to enter edit mode
     MouseArea {
         anchors.fill: parent
+        anchors.bottomMargin: -root.bottomReach
         acceptedButtons: Qt.LeftButton
         onPressAndHold: root.editMode = true
         z: -1
@@ -371,11 +379,36 @@ Item {
     // Right-click on empty dock space
     MouseArea {
         anchors.fill: parent
+        anchors.bottomMargin: -root.bottomReach
         acceptedButtons: Qt.RightButton
         onClicked: (mouse) => {
-            root.openEmptySpaceMenu(root, mouse.x, mouse.y);
+            root.openEmptySpaceMenu(root, mouse.x, Math.min(mouse.y, root.height));
         }
         z: -1
+    }
+
+    // Extended hover zone covering the app row all the way down to the screen's bottom edge
+    Item {
+        id: dockHoverZone
+
+        anchors.top: row.top
+        anchors.left: row.left
+        anchors.right: row.right
+        anchors.bottom: row.bottom
+        anchors.bottomMargin: -root.bottomReach
+
+        HoverHandler {
+            id: dockHoverHandler
+
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onHoveredChanged: {
+                if (hovered)
+                    root.dockHoverX = point.position.x;
+            }
+            onPointChanged: {
+                root.dockHoverX = point.position.x;
+            }
+        }
     }
 
     // ── Main layout ─────────────────────────────────────────────────
@@ -385,14 +418,6 @@ Item {
 
         anchors.centerIn: parent
         spacing: Tokens.spacing.medium
-
-        HoverHandler {
-            id: dockHoverHandler
-            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            onPointChanged: {
-                root.dockHoverX = point.position.x;
-            }
-        }
 
         // ── Pinned apps ─────────────────────────────────────────────
 
@@ -433,6 +458,40 @@ Item {
                             if (from !== to) {
                                 visualModel.items.move(from, to);
                             }
+                        }
+                    }
+
+                    // Bottom-edge hit extension so cursor touching the screen edge hovers/clicks this app
+                    MouseArea {
+                        id: pinnedBottomHitArea
+
+                        anchors.top: parent.bottom
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.leftMargin: -Tokens.spacing.medium / 2
+                        anchors.rightMargin: -Tokens.spacing.medium / 2
+                        height: root.bottomReach
+                        hoverEnabled: true
+                        cursorShape: root.editMode ? undefined : Qt.PointingHandCursor
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        z: -1
+
+                        onClicked: (mouse) => {
+                            if (mouse.button === Qt.RightButton) {
+                                root.openPinnedAppMenu(contentItem, Math.max(0, Math.min(contentItem.width, mouse.x - Tokens.spacing.medium / 2)), contentItem.height, delegateRoot.modelData, delegateRoot.index);
+                                return;
+                            }
+                            if (root.editMode) return;
+                            if (delegateRoot.instanceCount > 0) {
+                                root.focusWindow(delegateRoot.instances[0]);
+                            } else if (delegateRoot.entry) {
+                                Apps.launch(delegateRoot.entry);
+                                root.screenState.dock = false;
+                            }
+                        }
+                        onPressAndHold: (mouse) => {
+                            if (mouse.button === Qt.LeftButton)
+                                root.editMode = true;
                         }
                     }
 
@@ -511,6 +570,8 @@ Item {
                         StateLayer {
                             radius: Tokens.rounding.large
                             anchors.fill: parent
+                            manualHoverOverride: pinnedBottomHitArea.containsMouse
+                            manualPressOverride: pinnedBottomHitArea.pressed && (pinnedBottomHitArea.pressedButtons & Qt.LeftButton) !== 0
                             onClicked: {
                                 if (root.editMode) return;
                                 if (delegateRoot.instanceCount > 0) {
@@ -684,9 +745,40 @@ Item {
                     }
                 }
 
+                // Bottom-edge hit extension so cursor touching the screen edge hovers/clicks this running app
+                MouseArea {
+                    id: runningBottomHitArea
+
+                    anchors.top: parent.bottom
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.leftMargin: -Tokens.spacing.medium / 2
+                    anchors.rightMargin: -Tokens.spacing.medium / 2
+                    height: root.bottomReach + 24
+                    hoverEnabled: true
+                    cursorShape: root.editMode ? undefined : Qt.PointingHandCursor
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    z: -1
+
+                    onClicked: (mouse) => {
+                        if (mouse.button === Qt.RightButton) {
+                            root.openRunningAppMenu(runningItem, Math.max(0, Math.min(runningItem.width, mouse.x - Tokens.spacing.medium / 2)), runningItem.height, runningItem.className);
+                            return;
+                        }
+                        if (root.editMode) return;
+                        root.focusWindow(runningItem.toplevels[0]);
+                    }
+                    onPressAndHold: (mouse) => {
+                        if (mouse.button === Qt.LeftButton)
+                            root.editMode = true;
+                    }
+                }
+
                 StateLayer {
                     radius: Tokens.rounding.large
                     anchors.fill: parent
+                    manualHoverOverride: runningBottomHitArea.containsMouse
+                    manualPressOverride: runningBottomHitArea.pressed && (runningBottomHitArea.pressedButtons & Qt.LeftButton) !== 0
                     onClicked: {
                         if (root.editMode) return;
                         root.focusWindow(runningItem.toplevels[0]);

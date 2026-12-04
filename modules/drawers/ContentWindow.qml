@@ -197,6 +197,10 @@ StyledWindow {
 
             panel: panels.dock
             deformAmount: 0.25
+            x: panel.x + bar.implicitWidth + panel.width * (1 - panel.openScale) / 2
+            y: panel.y + root.borderThickness + panel.height * (1 - panel.openScale)
+            implicitWidth: panel.width * panel.openScale
+            implicitHeight: panel.height * panel.openScale
         }
 
         PanelBg {

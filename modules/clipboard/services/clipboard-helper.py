@@ -1,21 +1,29 @@
 #!/usr/bin/env python3
-import glob
-import importlib.util
 import io
 import json
+import os
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 CACHE_DIR = Path.home() / ".cache" / "cliphist" / "thumbnails"
-CACHE_DIR.mkdir(parents=True, exist_ok=True)
-
 PINS_FILE = Path.home() / ".local" / "share" / "caelestia" / "clipboard" / "pins.json"
-PINS_FILE.parent.mkdir(parents=True, exist_ok=True)
+
+RE_BINARY = re.compile(r"\[\[\s*binary\s+data\s+([^\]]+)\]\]")
+RE_DIMS = re.compile(r"(\d+x\d+)")
+RE_SIZE = re.compile(r"([\d\.]+\s*[KMGT]?i?B)", re.IGNORECASE)
+RE_FMT = re.compile(r"\b(png|jpe?g|webp|gif)\b", re.IGNORECASE)
+CODE_TOKENS_MULTILINE = ("{", "}", "const ", "def ", "import ", "class ", "=>", "$ ", "sudo ")
+CODE_TOKENS_LONG = ("{", "}", ";", "()")
+EMOTICONS = {":D", "xD", "XD", ":')", ":'D", ":)", ";)", ":(", ":P", ":-)", ";-)", "<3"}
 
 
 def resolve_emoji_file() -> Path | None:
+    import glob
+    import importlib.util
+
     try:
         spec = importlib.util.find_spec("caelestia")
         if spec and spec.origin:
@@ -37,8 +45,6 @@ def resolve_emoji_file() -> Path | None:
     return None
 
 
-EMOJI_FILE = resolve_emoji_file()
-
 def load_pins():
     if PINS_FILE.exists():
         try:
@@ -47,17 +53,19 @@ def load_pins():
             return []
     return []
 
-def save_pins(pins):
-    try:
-        PINS_FILE.write_text(json.dumps(pins, indent=2))
-    except Exception:
-        pass
 
 def get_list(limit=1000):
     try:
         raw_list = subprocess.check_output(["cliphist", "list"]).decode("utf-8", errors="replace").splitlines()
     except Exception:
         return []
+
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    cache_str = str(CACHE_DIR)
+    try:
+        cached_thumbs = set(os.listdir(CACHE_DIR))
+    except OSError:
+        cached_thumbs = set()
 
     pinned_ids = {p.get("id") for p in load_pins() if "id" in p}
     items = []
@@ -68,35 +76,22 @@ def get_list(limit=1000):
         if len(parts) < 2:
             continue
         item_id, preview = parts[0].strip(), parts[1]
-        is_img = preview.startswith("[[ binary data")
 
-        if is_img:
-            match = re.search(r"\[\[\s*binary\s+data\s+([^\]]+)\]\]", preview)
+        if preview.startswith("[[ binary data"):
+            match = RE_BINARY.search(preview)
             raw_details = match.group(1).strip() if match else preview
-            thumb_path = CACHE_DIR / f"{item_id}.png"
-            
-            # Ensure thumbnail is generated
-            if not thumb_path.exists():
-                try:
-                    from PIL import Image
+            thumb_name = f"{item_id}.png"
+            thumb = f"{cache_str}/{thumb_name}" if thumb_name in cached_thumbs else ""
 
-                    raw_bytes = subprocess.check_output(["cliphist", "decode", item_id], stderr=subprocess.DEVNULL)
-                    with Image.open(io.BytesIO(raw_bytes)) as img:
-                        img = img.convert("RGBA")
-                        img.thumbnail((360, 240), Image.Resampling.LANCZOS)
-                        img.save(thumb_path, "PNG")
-                except Exception:
-                    pass
-
-            dim_match = re.search(r"(\d+x\d+)", raw_details)
-            size_match = re.search(r"([\d\.]+\s*[KMGT]?i?B)", raw_details, re.IGNORECASE)
-            fmt_match = re.search(r"\b(png|jpe?g|webp|gif)\b", raw_details, re.IGNORECASE)
+            dim_match = RE_DIMS.search(raw_details)
+            size_match = RE_SIZE.search(raw_details)
+            fmt_match = RE_FMT.search(raw_details)
 
             dims = dim_match.group(1).replace("x", " × ") if dim_match else ""
             size = size_match.group(1) if size_match else ""
             fmt = fmt_match.group(1).upper() if fmt_match else "IMAGE"
-            
-            tags = [x for x in [dims, size, fmt] if x]
+
+            tags = [x for x in (dims, size, fmt) if x]
             details = " • ".join(tags) if tags else raw_details
 
             items.append({
@@ -104,13 +99,16 @@ def get_list(limit=1000):
                 "type": "image",
                 "title": f"Image ({dims or size})",
                 "details": details,
-                "thumb": str(thumb_path) if thumb_path.exists() else "",
-                "pinned": item_id in pinned_ids
+                "thumb": thumb,
+                "pinned": item_id in pinned_ids,
             })
         else:
             text = preview.strip()
             is_url = text.startswith(("http://", "https://"))
-            is_code = any(sym in text for sym in ["{", "}", "const ", "def ", "import ", "class ", "=>", "$ ", "sudo "]) and "\n" in text or len(text) > 40 and any(sym in text for sym in ["{", "}", ";", "()"])
+            is_code = (
+                ("\n" in text and any(sym in text for sym in CODE_TOKENS_MULTILINE))
+                or (len(text) > 40 and any(sym in text for sym in CODE_TOKENS_LONG))
+            )
             item_type = "url" if is_url else ("code" if is_code else "text")
 
             items.append({
@@ -119,10 +117,51 @@ def get_list(limit=1000):
                 "title": text,
                 "details": f"{len(text)} chars",
                 "thumb": "",
-                "pinned": item_id in pinned_ids
+                "pinned": item_id in pinned_ids,
             })
 
     return items
+
+
+def _generate_one_thumb(item_id: str) -> tuple[str, str]:
+    thumb_path = CACHE_DIR / f"{item_id}.png"
+    if thumb_path.exists():
+        return item_id, str(thumb_path)
+    try:
+        from PIL import Image
+
+        raw_bytes = subprocess.check_output(["cliphist", "decode", item_id], stderr=subprocess.DEVNULL)
+        with Image.open(io.BytesIO(raw_bytes)) as img:
+            img = img.convert("RGBA")
+            img.thumbnail((360, 240), Image.Resampling.LANCZOS)
+            tmp_path = CACHE_DIR / f".{item_id}.{os.getpid()}.tmp.png"
+            img.save(tmp_path, "PNG")
+            os.replace(tmp_path, thumb_path)
+        return item_id, str(thumb_path)
+    except Exception:
+        return item_id, ""
+
+
+def generate_thumbs(item_ids: list[str]):
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    # Deduplicate while preserving order (most recent first)
+    seen = set()
+    unique_ids = []
+    for i in item_ids:
+        if i and i not in seen:
+            seen.add(i)
+            unique_ids.append(i)
+
+    if not unique_ids:
+        return
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(_generate_one_thumb, item_id) for item_id in unique_ids]
+        for fut in as_completed(futures):
+            item_id, thumb = fut.result()
+            if thumb:
+                print(json.dumps({"id": item_id, "thumb": thumb}), flush=True)
+
 
 def copy_item(item_id):
     try:
@@ -132,12 +171,14 @@ def copy_item(item_id):
     except Exception:
         return False
 
+
 def copy_text(text):
     try:
         subprocess.run(["wl-copy"], input=text.encode("utf-8"))
         return True
     except Exception:
         return False
+
 
 def delete_item(item_id):
     try:
@@ -148,6 +189,7 @@ def delete_item(item_id):
     except Exception:
         return False
 
+
 def parse_emoji_desc(char, desc):
     words = desc.split()
     if not words:
@@ -155,7 +197,7 @@ def parse_emoji_desc(char, desc):
     clean_words = []
     emoticons = []
     for w in words:
-        if w in [":D", "xD", "XD", ":')", ":'D", ":)", ";)", ":(", ":P", ":-)", ";-)", "<3"]:
+        if w in EMOTICONS:
             emoticons.append(w)
         else:
             clean_words.append(w)
@@ -167,14 +209,16 @@ def parse_emoji_desc(char, desc):
         tags = " ".join(emoticons + clean_words[4:])
     return title.capitalize(), tags
 
+
 def get_emojis(query="", limit=2000):
-    if not EMOJI_FILE or not EMOJI_FILE.exists():
+    emoji_file = resolve_emoji_file()
+    if not emoji_file or not emoji_file.exists():
         return []
 
     results = []
     q_words = query.strip().lower().split()
 
-    with open(EMOJI_FILE, "r", encoding="utf-8", errors="replace") as f:
+    with open(emoji_file, "r", encoding="utf-8", errors="replace") as f:
         lines = [line.strip() for line in f if line.strip()]
 
     if not q_words:
@@ -189,7 +233,7 @@ def get_emojis(query="", limit=2000):
             results.append({
                 "char": char,
                 "title": title,
-                "tags": tags
+                "tags": tags,
             })
     else:
         for line in lines:
@@ -202,17 +246,20 @@ def get_emojis(query="", limit=2000):
                 results.append({
                     "char": char,
                     "title": title,
-                    "tags": tags
+                    "tags": tags,
                 })
                 if limit and limit > 0 and len(results) >= limit:
                     break
 
     return results
 
+
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] == "list":
         limit = int(sys.argv[2]) if len(sys.argv) > 2 else 1000
         print(json.dumps(get_list(limit)))
+    elif sys.argv[1] == "thumbs":
+        generate_thumbs(sys.argv[2:])
     elif sys.argv[1] == "copy" and len(sys.argv) > 2:
         copy_item(sys.argv[2])
     elif sys.argv[1] == "copy-text" and len(sys.argv) > 2:

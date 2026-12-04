@@ -17,7 +17,11 @@ Item {
     id: root
 
     required property ShellScreen screen
+    property var initialItems: []
+    property var initialEmojis: []
     signal closeRequested
+    signal itemsUpdated(var items)
+    signal emojisUpdated(var emojis)
 
     readonly property alias cardOpacity: card.opacity
 
@@ -27,6 +31,7 @@ Item {
     property var allItems: []
     property var filteredItems: []
     property var filteredEmojis: []
+    property var thumbMap: ({})
     property bool loading: false
     property real openedAt: 0
 
@@ -70,8 +75,9 @@ Item {
         }
     }
 
-    function applyFilter() {
+    function applyFilter(preservePosition = false) {
         if (currentTab === "clipboard") {
+            const prevIdx = list.currentIndex;
             const query = searchInput.text.toLowerCase().trim();
             if (query === "") {
                 filteredItems = allItems;
@@ -87,10 +93,28 @@ Item {
                 }
                 filteredItems = res;
             }
-            list.currentIndex = 0;
-            list.positionViewAtBeginning();
+            if (preservePosition && prevIdx >= 0 && prevIdx < filteredItems.length) {
+                list.currentIndex = prevIdx;
+            } else {
+                list.currentIndex = 0;
+                list.positionViewAtBeginning();
+            }
         } else {
             emojiSearchDebounce.restart();
+        }
+    }
+
+    function queueMissingThumbs(items) {
+        const missing = [];
+        for (let i = 0; i < items.length; i++) {
+            const it = items[i];
+            if (it.type === "image" && !it.thumb && !thumbMap[it.id]) {
+                missing.push(String(it.id));
+            }
+        }
+        if (missing.length > 0 && !thumbProcess.running) {
+            thumbProcess.command = ["python3", `${Quickshell.shellDir}/modules/clipboard/services/clipboard-helper.py`, "thumbs", ...missing];
+            thumbProcess.running = true;
         }
     }
 
@@ -113,22 +137,56 @@ Item {
     function deleteItem(id) {
         Quickshell.execDetached(["python3", `${Quickshell.shellDir}/modules/clipboard/services/clipboard-helper.py`, "delete", id]);
         allItems = allItems.filter(it => it.id !== id);
-        applyFilter();
+        root.itemsUpdated(allItems);
+        applyFilter(true);
     }
 
     // Process for fetching clipboard items
     Process {
         id: fetchProcess
-        running: true
+        running: false
         command: ["python3", `${Quickshell.shellDir}/modules/clipboard/services/clipboard-helper.py`, "list", `${ClipboardSettings.maxHistory || 1000}`]
         stdout: StdioCollector {
             onStreamFinished: {
                 root.loading = false;
                 try {
-                    root.allItems = JSON.parse(text);
-                    root.applyFilter();
+                    const parsed = JSON.parse(text);
+                    const sameList = parsed.length === root.allItems.length
+                        && (parsed.length === 0 || (parsed[0].id === root.allItems[0].id && parsed[parsed.length - 1].id === root.allItems[root.allItems.length - 1].id));
+                    root.allItems = parsed;
+                    root.itemsUpdated(parsed);
+                    if (!sameList || root.filteredItems.length === 0) {
+                        root.applyFilter(sameList);
+                    }
+                    root.queueMissingThumbs(parsed);
                 } catch (e) {
                     console.error("Clipboard JSON parse error:", e);
+                }
+            }
+        }
+    }
+
+    // Background process for lazy non-blocking thumbnail generation
+    Process {
+        id: thumbProcess
+        running: false
+        stdout: SplitParser {
+            onRead: line => {
+                try {
+                    const obj = JSON.parse(line);
+                    if (obj && obj.id && obj.thumb) {
+                        const next = Object.assign({}, root.thumbMap);
+                        next[obj.id] = obj.thumb;
+                        root.thumbMap = next;
+                        for (let i = 0; i < root.allItems.length; i++) {
+                            if (root.allItems[i].id === obj.id) {
+                                root.allItems[i].thumb = obj.thumb;
+                                break;
+                            }
+                        }
+                    }
+                } catch (e) {
+                    // Ignore partial or malformed lines
                 }
             }
         }
@@ -142,7 +200,11 @@ Item {
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
-                    root.filteredEmojis = JSON.parse(text);
+                    const parsed = JSON.parse(text);
+                    root.filteredEmojis = parsed;
+                    if (searchInput.text.trim() === "") {
+                        root.emojisUpdated(parsed);
+                    }
                     emojiList.currentIndex = 0;
                     emojiList.positionViewAtBeginning();
                 } catch (e) {
@@ -182,9 +244,16 @@ Item {
     Component.onCompleted: {
         openedAt = Date.now();
         currentTab = initialTab;
+        if (initialItems && initialItems.length > 0) {
+            allItems = initialItems;
+            filteredItems = initialItems;
+        }
+        if (initialEmojis && initialEmojis.length > 0) {
+            filteredEmojis = initialEmojis;
+        }
         if (currentTab === "clipboard") {
             refreshClipboard();
-        } else {
+        } else if (filteredEmojis.length === 0) {
             refreshEmojis();
         }
         if (ClipboardSettings.autoFocusSearch) {
@@ -531,6 +600,7 @@ Item {
                         readonly property bool isHovered: itemHover.hovered
                         readonly property bool isImage: modelData.type === "image"
                         readonly property int thumbHeight: Math.max(64, root.expandedImageHeight - 16)
+                        readonly property string thumbPath: modelData.thumb || root.thumbMap[modelData.id] || ""
 
                         width: list.width
                         height: (isImage && isSelected) ? root.expandedImageHeight : 36
@@ -578,7 +648,7 @@ Item {
                                     Image {
                                         anchors.fill: parent
                                         anchors.margins: 4
-                                        source: itemDelegate.modelData.thumb ? `file://${itemDelegate.modelData.thumb}` : ""
+                                        source: itemDelegate.thumbPath ? `file://${itemDelegate.thumbPath}` : ""
                                         fillMode: Image.PreserveAspectFit
                                         asynchronous: true
                                         smooth: true
@@ -655,7 +725,7 @@ Item {
 
                                         Image {
                                             anchors.fill: parent
-                                            source: itemDelegate.modelData.thumb ? `file://${itemDelegate.modelData.thumb}` : ""
+                                            source: itemDelegate.thumbPath ? `file://${itemDelegate.thumbPath}` : ""
                                             fillMode: Image.PreserveAspectCrop
                                             asynchronous: true
                                         }

@@ -14,6 +14,8 @@ Scope {
     id: root
 
     property string requestedTab: "clipboard"
+    property var cachedItems: []
+    property var cachedEmojis: []
 
     function toggleTab(tab: string): void {
         const s = ShellState.forActive();
@@ -109,6 +111,16 @@ Scope {
                         anchors.fill: parent
                         screen: win.screen
                         initialTab: root.requestedTab
+                        initialItems: root.cachedItems
+                        initialEmojis: root.cachedEmojis
+
+                        onItemsUpdated: items => {
+                            root.cachedItems = items;
+                        }
+
+                        onEmojisUpdated: emojis => {
+                            root.cachedEmojis = emojis;
+                        }
 
                         onCloseRequested: {
                             if (scope.screenState) scope.screenState.clipboard = false;

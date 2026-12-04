@@ -98,61 +98,71 @@ Column {
         Anim {}
     }
 
-    Item {
+    StyledRect {
         id: batteryCard
 
         readonly property real cardRadius: Tokens.rounding.largeIncreased
 
         width: parent.width
         implicitHeight: cardLayout.implicitHeight + Tokens.padding.large * 2
+        radius: cardRadius
+        color: Colours.tPalette.m3surfaceContainer
+        antialiasing: true
 
-        StyledClippingRect {
-            anchors.fill: parent
+        GlassRim {
+            z: 1
             radius: batteryCard.cardRadius
-            color: Colours.tPalette.m3surfaceContainer
+        }
 
-            CardContents {
-                id: cardLayout
+        CardContents {
+            id: cardLayout
 
-                anchors.fill: parent
-                anchors.margins: Tokens.padding.large
+            z: 2
+            anchors.fill: parent
+            anchors.margins: Tokens.padding.large
 
-                accentColour: root.isLow ? Colours.palette.m3error : Colours.palette.m3primary
-                textColour: Colours.palette.m3onSurface
-                subTextColour: Colours.palette.m3onSurfaceVariant
+            accentColour: root.isLow ? Colours.palette.m3error : Colours.palette.m3primary
+            textColour: Colours.palette.m3onSurface
+            subTextColour: Colours.palette.m3onSurfaceVariant
+        }
+
+        StyledRect {
+            id: fillRect
+
+            readonly property real fillWidth: parent.width * root.animPerc
+            readonly property real rightEdgeGap: Math.max(0, parent.width - fillWidth)
+            readonly property real rightRadius: Math.max(Tokens.rounding.extraSmall, Math.min(batteryCard.cardRadius, batteryCard.cardRadius - rightEdgeGap))
+
+            z: 3
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: fillWidth
+            visible: fillWidth > 0.5
+            antialiasing: true
+
+            color: root.fillColour
+            topLeftRadius: batteryCard.cardRadius
+            bottomLeftRadius: batteryCard.cardRadius
+            topRightRadius: rightRadius
+            bottomRightRadius: rightRadius
+            clip: true
+
+            Behavior on color {
+                CAnim {}
             }
 
-            StyledRect {
+            CardContents {
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
-                width: parent.width * root.animPerc
+                anchors.margins: cardLayout.anchors.margins
+                width: cardLayout.width
 
-                color: root.fillColour
-                radius: Tokens.rounding.extraSmall
-                clip: true
-
-                Behavior on color {
-                    CAnim {}
-                }
-
-                CardContents {
-                    anchors.left: parent.left
-                    anchors.top: parent.top
-                    anchors.bottom: parent.bottom
-                    anchors.margins: cardLayout.anchors.margins
-                    width: cardLayout.width
-
-                    accentColour: root.fillFgColour
-                    textColour: root.fillFgColour
-                    subTextColour: Qt.alpha(root.fillFgColour, 0.82)
-                }
+                accentColour: root.fillFgColour
+                textColour: root.fillFgColour
+                subTextColour: Qt.alpha(root.fillFgColour, 0.82)
             }
-        }
-
-        GlassRim {
-            z: 10
-            radius: batteryCard.cardRadius
         }
     }
 

@@ -36,6 +36,7 @@ MouseArea {
     }
     anchors.fill: parent
 
+    visible: expanded || opacity > 0
     enabled: expanded
     hoverEnabled: expanded
     cursorShape: expanded ? Qt.ArrowCursor : undefined
@@ -73,7 +74,8 @@ MouseArea {
 
         MouseArea {
             anchors.fill: parent
-            hoverEnabled: true
+            enabled: root.expanded
+            hoverEnabled: root.expanded
             onWheel: e => e.accepted = true
         }
 
@@ -193,7 +195,8 @@ MouseArea {
                                 MouseArea {
                                     id: closeMa
                                     anchors.fill: parent
-                                    hoverEnabled: true
+                                    enabled: root.expanded
+                                    hoverEnabled: root.expanded
                                     z: 10
                                     onClicked: {
                                         if (menuEntry.modelData.closeAction)

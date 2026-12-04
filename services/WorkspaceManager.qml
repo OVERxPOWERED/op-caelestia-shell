@@ -160,16 +160,42 @@ Singleton {
         }
 
         // Touchpad horizontal workspace swipe gesture
-        const unset3 = `hl.gesture({ fingers = 3, direction = "horizontal", action = "unset" })`;
-        const unset4 = `hl.gesture({ fingers = 4, direction = "horizontal", action = "unset" })`;
-        batch.push(`eval ${unset3}`, `eval ${unset4}`);
-        luaLines.push("", "-- Touchpad workspace swipe gesture", unset3, unset4);
-        if (gestureSwipe) {
-            const fingers = gestureFingers === 3 ? 3 : 4;
-            const swipeRule = `hl.gesture({ fingers = ${fingers}, direction = "horizontal", action = "workspace" })`;
-            batch.push(`eval ${swipeRule}`);
-            luaLines.push(swipeRule);
-        }
+        // Hyprland's hl.gesture errors when unsetting a non-existent gesture or shadowing an existing one,
+        // so track the active horizontal swipe finger count in Lua state and only update on changes.
+        const swipeTarget = gestureSwipe ? (gestureFingers === 3 ? "3" : "4") : "false";
+        const swipeEval =
+            `do ` +
+            `local c = _G._caelestia_swipe_fingers ` +
+            `if c == nil then local v = package.loaded["variables"] c = type(v) == "table" and type(v.workspaceSwipeFingers) == "number" and v.workspaceSwipeFingers > 0 and v.workspaceSwipeFingers or false end ` +
+            `local t = ${swipeTarget} ` +
+            `if c ~= t then ` +
+            `if c then hl.gesture({ fingers = c, direction = "horizontal", action = "unset" }) end ` +
+            `if t then hl.gesture({ fingers = t, direction = "horizontal", action = "workspace" }) end ` +
+            `end ` +
+            `_G._caelestia_swipe_fingers = t ` +
+            `end`;
+        batch.push(`eval ${swipeEval}`);
+        luaLines.push(
+            "",
+            "-- Touchpad workspace swipe gesture",
+            "do",
+            "    local cur = _G._caelestia_swipe_fingers",
+            "    if cur == nil then",
+            '        local vars = package.loaded["variables"]',
+            '        cur = type(vars) == "table" and type(vars.workspaceSwipeFingers) == "number" and vars.workspaceSwipeFingers > 0 and vars.workspaceSwipeFingers or false',
+            "    end",
+            `    local target = ${swipeTarget}`,
+            "    if cur ~= target then",
+            "        if cur then",
+            '            hl.gesture({ fingers = cur, direction = "horizontal", action = "unset" })',
+            "        end",
+            "        if target then",
+            '            hl.gesture({ fingers = target, direction = "horizontal", action = "workspace" })',
+            "        end",
+            "    end",
+            "    _G._caelestia_swipe_fingers = target",
+            "end"
+        );
 
         if (batch.length > 0 && Hypr.extras) {
             Hypr.extras.batchMessage(batch);

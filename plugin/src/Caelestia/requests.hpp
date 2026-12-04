@@ -16,6 +16,8 @@ public:
 
     Q_INVOKABLE void get(const QUrl& url, const QJSValue& onSuccess, const QJSValue& onError = QJSValue(),
         const QJSValue& headers = QJSValue()) const;
+    Q_INVOKABLE void download(const QUrl& url, const QString& destPath, const QJSValue& onSuccess = QJSValue(),
+        const QJSValue& onError = QJSValue()) const;
     Q_INVOKABLE void resetCookies() const;
 
 private:

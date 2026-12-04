@@ -56,6 +56,7 @@ MouseArea {
     }
     anchors.fill: parent
 
+    visible: expanded || opacity > 0
     enabled: expanded
     hoverEnabled: expanded
     cursorShape: expanded ? Qt.ArrowCursor : undefined
@@ -163,7 +164,8 @@ MouseArea {
 
         MouseArea {
             anchors.fill: parent
-            hoverEnabled: true
+            enabled: root.expanded
+            hoverEnabled: root.expanded
             onWheel: e => e.accepted = true
         }
 
@@ -187,7 +189,7 @@ MouseArea {
                 contentHeight: column.implicitHeight
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
-                interactive: contentHeight > height
+                interactive: root.expanded && contentHeight > height
 
             ColumnLayout {
                 id: column

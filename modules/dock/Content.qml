@@ -23,6 +23,9 @@ Item {
     readonly property int rounding: Tokens.rounding.extraLarge
     readonly property int itemSize: Tokens.sizes.launcher.itemHeight * 1.2
     readonly property int iconSize: itemSize * 0.7
+    readonly property int magTopHeadroom: Math.ceil(itemSize * 0.4)
+    readonly property int magBottomHeadroom: Math.ceil(itemSize * 0.2)
+    readonly property int magSideFull: Math.ceil(itemSize * 0.2)
     readonly property real bottomReach: padding + (panels?.borderThickness ?? 0) + 4
 
     property bool editMode: false
@@ -135,18 +138,21 @@ Item {
         const halfGap = Tokens.spacing.medium / 2;
         const pinnedCount = GlobalConfig.dock.pinnedApps.length;
 
-        for (let i = 0; i < pinnedCount; i++) {
-            const left = i * stride - halfGap;
-            const right = i * stride + root.itemSize + halfGap;
-            if (x >= left && x <= right)
-                return { type: "pinned", index: i };
+        if (pinnedCount > 0 && x >= -halfGap && x <= pinnedContainer.width + halfGap) {
+            const scrolledX = x + listView.contentX;
+            for (let i = 0; i < pinnedCount; i++) {
+                const left = i * stride - halfGap;
+                const right = i * stride + root.itemSize + halfGap;
+                if (scrolledX >= left && scrolledX <= right)
+                    return { type: "pinned", index: i };
+            }
         }
 
         const runningCount = root.runningOnlyApps.length;
         if (runningCount > 0) {
             let startX = 0;
             if (pinnedCount > 0) {
-                startX = listView.width + Tokens.spacing.medium + 2 + Tokens.spacing.medium;
+                startX = pinnedContainer.width + Tokens.spacing.medium + 2 + Tokens.spacing.medium;
             }
             for (let j = 0; j < runningCount; j++) {
                 const left = startX + j * stride - halfGap;
@@ -527,28 +533,51 @@ Item {
 
         // ── Pinned apps ─────────────────────────────────────────────
 
-        ListView {
-            id: listView
-            readonly property int visibleSlots: Math.min(count, Math.max(1, Config.dock.maxSlots))
-            width: visibleSlots * root.itemSize + Math.max(0, visibleSlots - 1) * Tokens.spacing.medium
+        Item {
+            id: pinnedContainer
+
+            readonly property int visibleSlots: Math.min(listView.count, Math.max(1, Config.dock.maxSlots))
+            width: listView.count > 0 ? visibleSlots * root.itemSize + Math.max(0, visibleSlots - 1) * Tokens.spacing.medium : 0
             height: root.itemSize
-            orientation: ListView.Horizontal
-            spacing: Tokens.spacing.medium
-            interactive: count > Config.dock.maxSlots
-            clip: count > Config.dock.maxSlots
 
-            displaced: Transition {
-                Anim { properties: "x,y" }
-            }
+            // Clip wrapper gives magnified icons full top/bottom/edge headroom while still clipping
+            // offscreen scrolled slots cleanly on the left/right when count > maxSlots.
+            Item {
+                id: pinnedClipWrapper
 
-            model: DelegateModel {
-                id: visualModel
-                model: GlobalConfig.dock.pinnedApps
+                readonly property int edgeGap: Math.max(0, Tokens.spacing.medium - 1)
+                readonly property int leftPad: listView.contentX <= 1 ? root.magSideFull : edgeGap
+                readonly property int rightPad: listView.contentX >= listView.contentWidth - listView.width - 1 ? root.magSideFull : edgeGap
 
-                delegate: DropArea {
-                    id: delegateRoot
-                    width: root.itemSize
-                    height: root.itemSize
+                x: -leftPad
+                y: -root.magTopHeadroom
+                width: pinnedContainer.width + leftPad + rightPad
+                height: root.itemSize + root.magTopHeadroom + root.magBottomHeadroom
+                clip: listView.count > Config.dock.maxSlots
+
+                ListView {
+                    id: listView
+                    x: pinnedClipWrapper.leftPad
+                    y: 0
+                    width: pinnedContainer.width
+                    height: pinnedClipWrapper.height
+                    orientation: ListView.Horizontal
+                    spacing: Tokens.spacing.medium
+                    interactive: count > Config.dock.maxSlots
+                    clip: false
+
+                displaced: Transition {
+                    Anim { properties: "x,y" }
+                }
+
+                model: DelegateModel {
+                    id: visualModel
+                    model: GlobalConfig.dock.pinnedApps
+
+                    delegate: DropArea {
+                        id: delegateRoot
+                        width: root.itemSize
+                        height: listView.height
 
                     required property string modelData
                     required property int index
@@ -574,11 +603,11 @@ Item {
                         width: root.itemSize
                         height: root.itemSize
 
-                        readonly property real itemCenterX: delegateRoot.index * (root.itemSize + Tokens.spacing.medium) + root.itemSize / 2
+                        readonly property real itemCenterX: delegateRoot.x - listView.contentX + root.itemSize / 2
                         readonly property real magScale: root.getMagnificationScale(itemCenterX)
 
                         scale: magScale
-                        y: -(magScale - 1.0) * height * 0.45
+                        y: root.magTopHeadroom - (magScale - 1.0) * height * 0.45
                         z: Math.round((magScale - 1.0) * 100)
 
                         Behavior on scale {
@@ -735,6 +764,8 @@ Item {
                     }
                 }
             }
+            }
+            }
         }
 
         // ── Divider between pinned and running-only apps ────────────
@@ -770,7 +801,7 @@ Item {
                 readonly property real runningStartX: {
                     let w = 0;
                     if (listView.count > 0) {
-                        w += listView.width + Tokens.spacing.medium;
+                        w += pinnedContainer.width + Tokens.spacing.medium;
                         if (root.runningOnlyApps.length > 0) {
                             w += 2 + Tokens.spacing.medium; // divider
                         }

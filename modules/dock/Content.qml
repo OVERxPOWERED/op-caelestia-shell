@@ -102,6 +102,62 @@ Item {
 
     property real dockHoverX: -1
     readonly property bool dockHovered: !editMode && dockHoverHandler.hovered
+    readonly property var bottomEdgeTarget: bottomEdgeClickArea.containsMouse ? findItemAtRowX(bottomEdgeClickArea.mouseX) : null
+    readonly property int bottomEdgeHoveredPinnedIdx: bottomEdgeTarget?.type === "pinned" ? bottomEdgeTarget.index : -1
+    readonly property int bottomEdgeHoveredRunningIdx: bottomEdgeTarget?.type === "running" ? bottomEdgeTarget.index : -1
+
+    function activatePinnedApp(index: int): void {
+        if (root.editMode) return;
+        const appId = GlobalConfig.dock.pinnedApps[index];
+        if (!appId) return;
+        const instances = root.toplevelsByEntryId[appId] ?? [];
+        if (instances.length > 0) {
+            root.focusWindow(instances[0]);
+        } else {
+            const entry = root.getAppEntry(appId);
+            if (entry) {
+                Apps.launch(entry);
+                root.screenState.dock = false;
+            }
+        }
+    }
+
+    function activateRunningApp(index: int): void {
+        if (root.editMode) return;
+        const app = root.runningOnlyApps[index];
+        if (app && app.toplevels && app.toplevels.length > 0) {
+            root.focusWindow(app.toplevels[0]);
+        }
+    }
+
+    function findItemAtRowX(x: real): var {
+        const stride = root.itemSize + Tokens.spacing.medium;
+        const halfGap = Tokens.spacing.medium / 2;
+        const pinnedCount = GlobalConfig.dock.pinnedApps.length;
+
+        for (let i = 0; i < pinnedCount; i++) {
+            const left = i * stride - halfGap;
+            const right = i * stride + root.itemSize + halfGap;
+            if (x >= left && x <= right)
+                return { type: "pinned", index: i };
+        }
+
+        const runningCount = root.runningOnlyApps.length;
+        if (runningCount > 0) {
+            let startX = 0;
+            if (pinnedCount > 0) {
+                startX = listView.width + Tokens.spacing.medium + 2 + Tokens.spacing.medium;
+            }
+            for (let j = 0; j < runningCount; j++) {
+                const left = startX + j * stride - halfGap;
+                const right = startX + j * stride + root.itemSize + halfGap;
+                if (x >= left && x <= right)
+                    return { type: "running", index: j };
+            }
+        }
+
+        return null;
+    }
 
     function getMagnificationScale(itemCenterX: real): real {
         if (!dockHovered || editMode || dockHoverX < 0) return 1.0;
@@ -387,7 +443,8 @@ Item {
         z: -1
     }
 
-    // Extended hover zone covering the app row all the way down to the screen's bottom edge
+    // Extended passive hover zone above row so magnification works both directly on icons
+    // AND all the way down to the bottom screen edge without blocking icon MouseAreas
     Item {
         id: dockHoverZone
 
@@ -396,10 +453,12 @@ Item {
         anchors.right: row.right
         anchors.bottom: row.bottom
         anchors.bottomMargin: -root.bottomReach
+        z: 50
 
         HoverHandler {
             id: dockHoverHandler
 
+            blocking: false
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onHoveredChanged: {
                 if (hovered)
@@ -408,6 +467,53 @@ Item {
             onPointChanged: {
                 root.dockHoverX = point.position.x;
             }
+        }
+    }
+
+    // Bottom-edge click/hover hit strip directly below row down to the bottom screen edge
+    MouseArea {
+        id: bottomEdgeClickArea
+
+        anchors.top: row.bottom
+        anchors.left: row.left
+        anchors.right: row.right
+        height: root.bottomReach
+        hoverEnabled: true
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        cursorShape: (!root.editMode && root.bottomEdgeTarget !== null) ? Qt.PointingHandCursor : undefined
+        z: 10
+
+        onClicked: (mouse) => {
+            const target = root.findItemAtRowX(mouse.x);
+            if (!target) {
+                if (mouse.button === Qt.RightButton)
+                    root.openEmptySpaceMenu(root, row.x + mouse.x, root.height);
+                return;
+            }
+
+            if (mouse.button === Qt.RightButton) {
+                if (target.type === "pinned") {
+                    const appId = GlobalConfig.dock.pinnedApps[target.index];
+                    if (appId)
+                        root.openPinnedAppMenu(row, mouse.x, row.height, appId, target.index);
+                } else if (target.type === "running") {
+                    const app = root.runningOnlyApps[target.index];
+                    if (app)
+                        root.openRunningAppMenu(row, mouse.x, row.height, app.className);
+                }
+                return;
+            }
+
+            if (target.type === "pinned") {
+                root.activatePinnedApp(target.index);
+            } else if (target.type === "running") {
+                root.activateRunningApp(target.index);
+            }
+        }
+
+        onPressAndHold: (mouse) => {
+            if (mouse.button === Qt.LeftButton)
+                root.editMode = true;
         }
     }
 
@@ -458,40 +564,6 @@ Item {
                             if (from !== to) {
                                 visualModel.items.move(from, to);
                             }
-                        }
-                    }
-
-                    // Bottom-edge hit extension so cursor touching the screen edge hovers/clicks this app
-                    MouseArea {
-                        id: pinnedBottomHitArea
-
-                        anchors.top: parent.bottom
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.leftMargin: -Tokens.spacing.medium / 2
-                        anchors.rightMargin: -Tokens.spacing.medium / 2
-                        height: root.bottomReach
-                        hoverEnabled: true
-                        cursorShape: root.editMode ? undefined : Qt.PointingHandCursor
-                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        z: -1
-
-                        onClicked: (mouse) => {
-                            if (mouse.button === Qt.RightButton) {
-                                root.openPinnedAppMenu(contentItem, Math.max(0, Math.min(contentItem.width, mouse.x - Tokens.spacing.medium / 2)), contentItem.height, delegateRoot.modelData, delegateRoot.index);
-                                return;
-                            }
-                            if (root.editMode) return;
-                            if (delegateRoot.instanceCount > 0) {
-                                root.focusWindow(delegateRoot.instances[0]);
-                            } else if (delegateRoot.entry) {
-                                Apps.launch(delegateRoot.entry);
-                                root.screenState.dock = false;
-                            }
-                        }
-                        onPressAndHold: (mouse) => {
-                            if (mouse.button === Qt.LeftButton)
-                                root.editMode = true;
                         }
                     }
 
@@ -570,17 +642,9 @@ Item {
                         StateLayer {
                             radius: Tokens.rounding.large
                             anchors.fill: parent
-                            manualHoverOverride: pinnedBottomHitArea.containsMouse
-                            manualPressOverride: pinnedBottomHitArea.pressed && (pinnedBottomHitArea.pressedButtons & Qt.LeftButton) !== 0
-                            onClicked: {
-                                if (root.editMode) return;
-                                if (delegateRoot.instanceCount > 0) {
-                                    root.focusWindow(delegateRoot.instances[0]);
-                                } else if (entry) {
-                                    Apps.launch(entry);
-                                    root.screenState.dock = false;
-                                }
-                            }
+                            manualHoverOverride: root.bottomEdgeHoveredPinnedIdx === delegateRoot.index
+                            manualPressOverride: root.bottomEdgeHoveredPinnedIdx === delegateRoot.index && bottomEdgeClickArea.pressed && (bottomEdgeClickArea.pressedButtons & Qt.LeftButton) !== 0
+                            onClicked: root.activatePinnedApp(delegateRoot.index)
                             onPressAndHold: root.editMode = true
                         }
 
@@ -745,44 +809,12 @@ Item {
                     }
                 }
 
-                // Bottom-edge hit extension so cursor touching the screen edge hovers/clicks this running app
-                MouseArea {
-                    id: runningBottomHitArea
-
-                    anchors.top: parent.bottom
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.leftMargin: -Tokens.spacing.medium / 2
-                    anchors.rightMargin: -Tokens.spacing.medium / 2
-                    height: root.bottomReach + 24
-                    hoverEnabled: true
-                    cursorShape: root.editMode ? undefined : Qt.PointingHandCursor
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    z: -1
-
-                    onClicked: (mouse) => {
-                        if (mouse.button === Qt.RightButton) {
-                            root.openRunningAppMenu(runningItem, Math.max(0, Math.min(runningItem.width, mouse.x - Tokens.spacing.medium / 2)), runningItem.height, runningItem.className);
-                            return;
-                        }
-                        if (root.editMode) return;
-                        root.focusWindow(runningItem.toplevels[0]);
-                    }
-                    onPressAndHold: (mouse) => {
-                        if (mouse.button === Qt.LeftButton)
-                            root.editMode = true;
-                    }
-                }
-
                 StateLayer {
                     radius: Tokens.rounding.large
                     anchors.fill: parent
-                    manualHoverOverride: runningBottomHitArea.containsMouse
-                    manualPressOverride: runningBottomHitArea.pressed && (runningBottomHitArea.pressedButtons & Qt.LeftButton) !== 0
-                    onClicked: {
-                        if (root.editMode) return;
-                        root.focusWindow(runningItem.toplevels[0]);
-                    }
+                    manualHoverOverride: root.bottomEdgeHoveredRunningIdx === runningItem.index
+                    manualPressOverride: root.bottomEdgeHoveredRunningIdx === runningItem.index && bottomEdgeClickArea.pressed && (bottomEdgeClickArea.pressedButtons & Qt.LeftButton) !== 0
+                    onClicked: root.activateRunningApp(runningItem.index)
                     onPressAndHold: root.editMode = true
                 }
 

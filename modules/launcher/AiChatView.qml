@@ -1297,7 +1297,7 @@ Item {
             root.composer.forceActiveFocus();
         }
 
-        z: root.showModelPicker ? 26 : 22
+        z: root.showModelPicker ? 26 : 20
         x: root.showModelPicker ? openX : closedX
         y: closedY
         width: root.showModelPicker ? openW : closedW
@@ -1305,7 +1305,7 @@ Item {
         radius: root.showModelPicker ? Tokens.rounding.large : closedH / 2
         color: "transparent"
         visible: opacity > 0.01
-        opacity: (root.showKeysDrawer || root.showHistoryDrawer || root.showMenuDrawer) ? 0 : 1
+        opacity: 1
         scale: !root.showModelPicker && pillHover.hovered ? 1.015 : 1
 
         // Frosted blur of underlying chat when expanded
@@ -1989,7 +1989,7 @@ Item {
         readonly property real openX: Math.max(8, Math.min(closedX + closedW - openW, root.width - openW - 8))
         readonly property real openH: menuCol.implicitHeight + Tokens.padding.small * 2
 
-        z: root.showMenuDrawer ? 26 : 23
+        z: root.showMenuDrawer ? 26 : 20
         x: root.showMenuDrawer ? openX : closedX
         y: closedY
         width: root.showMenuDrawer ? openW : closedW
@@ -1997,7 +1997,7 @@ Item {
         radius: root.showMenuDrawer ? Tokens.rounding.large : closedH / 2
         color: "transparent"
         visible: opacity > 0.01
-        opacity: (root.showModelPicker || root.showKeysDrawer || root.showHistoryDrawer) ? 0 : 1
+        opacity: (root.showKeysDrawer || root.showHistoryDrawer) ? 0 : 1
         scale: !root.showMenuDrawer && menuBtnHover.hovered ? 1.06 : 1
 
         MultiEffect {

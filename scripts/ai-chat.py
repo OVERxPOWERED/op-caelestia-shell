@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Backend helper for Caelestia Launcher AI Chat (Phase 1 interactive UI + Ollama live)."""
+"""Backend helper for Caelestia Launcher AI Chat & System-Wide Automation."""
 
 from __future__ import annotations
 
@@ -7,15 +7,23 @@ import base64
 import json
 import mimetypes
 import os
+import re
+import shutil
 import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Any
+
+# Ensure sibling import works regardless of CWD
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ai_tools  # noqa: E402
 
 OLLAMA_BASE = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
 CACHE_DIR = Path.home() / ".cache" / "caelestia" / "ai-attachments"
+CONFIG_FILE = Path.home() / ".config" / "caelestia" / "ai-config.json"
 KEYS_FILE = Path.home() / ".config" / "caelestia" / "ai-keys.json"
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
@@ -23,11 +31,53 @@ TEXT_EXTS = {
     ".txt", ".md", ".py", ".qml", ".js", ".ts", ".tsx", ".jsx", ".json", ".yaml", ".yml",
     ".toml", ".ini", ".conf", ".cfg", ".sh", ".bash", ".fish", ".zsh", ".lua", ".c", ".cpp",
     ".h", ".hpp", ".rs", ".go", ".html", ".css", ".scss", ".xml", ".svg", ".csv", ".log",
-    ".nix", ".cmake",
+    ".nix", ".cmake", ".tex", ".rst", ".sql",
 }
 
+DEFAULT_CONFIG: dict[str, Any] = {
+    "provider": "nvidia",
+    "nvidiaModel": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "openrouterModel": "anthropic/claude-3.5-sonnet",
+    "geminiModel": "gemini-2.5-flash",
+    "ollamaModel": "llama3.2:latest",
+    "visionModel": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "imageGenModel": "black-forest-labs/flux.1-dev",
+    "customNvidiaModels": [
+        "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+        "mistralai/mistral-large-4-1t-a52b",
+        "moonshotai/kimi-k3.1-pro",
+    ],
+    "customImageGenModels": [
+        "black-forest-labs/flux.1-dev",
+        "black-forest-labs/flux.1-schnell",
+        "black-forest-labs/flux.1-kontext-dev",
+    ],
+    "agentMode": True,
+    "safetyMode": "standard",  # "strict" | "standard" | "autonomous"
+    "enableThinking": False,
+    "showToolTrace": True,
+}
 
-def emit(obj: dict) -> None:
+SYSTEM_PROMPT = (
+    "You are Caelestia AI (powered by the Sebastian desktop automation engine) on Arch Linux + Hyprland. "
+    "Be concise, direct, and factual. Keep answers scannable inside the desktop launcher.\n\n"
+    "When Agent Tools are enabled, whatever the user asks you to do on their system, use your tools proactively "
+    "to inspect state, switch workspaces, focus/move windows, launch apps, open terminals, adjust volume/brightness/media, "
+    "control Caelestia shell, watch terminal builds, create PDF/Markdown/HTML documents, generate visual cards/images, or run shell commands.\n"
+    "Guidelines:\n"
+    "- To open terminal windows (optionally on a workspace, in a directory, or running commands), ALWAYS use `open_terminal` instead of typing cd commands blindly.\n"
+    "- To interact with an existing window, first call `focus_window`, then `type_text(..., press_enter=true)` or `press_hotkey`.\n"
+    "- Prefer deterministic tools (Hyprland IPC, shell_control, wpctl/brightnessctl) over synthetic mouse clicks.\n"
+    "- Use `inspect_screen` only when visual UI inspection is actually needed.\n"
+    "- IMPORTANT: You are paired with a companion NVIDIA GenAI image generation model via `generate_image`. Never say you cannot generate images—whenever the user asks to generate, create, draw, or edit an image, ALWAYS invoke `generate_image`.\n"
+    "- NEVER report an action succeeded unless the tool returned `success: true`. If a tool returns `success: false`, explain the error honestly.\n"
+    "- When creating files or reports, use `create_document` and mention the output path clearly."
+)
+
+
+def emit(obj: dict[str, Any]) -> None:
     print(json.dumps(obj, ensure_ascii=False), flush=True)
 
 
@@ -39,51 +89,7 @@ def human_size(num: int) -> str:
     return f"{num / (1024 * 1024):.1f} MB"
 
 
-def cmd_models() -> int:
-    models: list[str] = []
-    online = False
-    try:
-        req = urllib.request.Request(f"{OLLAMA_BASE}/api/tags", method="GET")
-        with urllib.request.urlopen(req, timeout=1.8) as resp:
-            data = json.loads(resp.read().decode("utf-8", errors="replace"))
-            online = True
-            for m in data.get("models", []):
-                name = m.get("name") or m.get("model")
-                if name:
-                    models.append(name)
-    except Exception:
-        online = False
-
-    emit({
-        "ollamaOnline": online,
-        "ollamaModels": models,
-        "keys": load_key_status(),
-    })
-    return 0
-
-
-def load_key_status() -> dict[str, dict[str, object]]:
-    status: dict[str, dict[str, object]] = {
-        "nvidia": {"configured": False, "hint": ""},
-        "openrouter": {"configured": False, "hint": ""},
-        "gemini": {"configured": False, "hint": ""},
-    }
-    if not KEYS_FILE.is_file():
-        return status
-    try:
-        raw = json.loads(KEYS_FILE.read_text(encoding="utf-8"))
-    except Exception:
-        return status
-
-    for k in status:
-        val = str(raw.get(k, "") or "").strip()
-        if val:
-            hint = f"{val[:6]}…{val[-4:]}" if len(val) > 12 else "••••••"
-            status[k] = {"configured": True, "hint": hint}
-    return status
-
-
-def read_stdin_json() -> dict:
+def read_stdin_json() -> dict[str, Any]:
     first = sys.stdin.readline()
     if not first:
         return {}
@@ -93,6 +99,128 @@ def read_stdin_json() -> dict:
     except json.JSONDecodeError:
         rest = sys.stdin.read()
         return json.loads((first + rest).strip() or "{}")
+
+
+def load_keys() -> dict[str, str]:
+    if not KEYS_FILE.is_file():
+        return {}
+    try:
+        raw = json.loads(KEYS_FILE.read_text(encoding="utf-8"))
+        return {str(k).lower(): str(v).strip() for k, v in raw.items() if v}
+    except Exception:
+        return {}
+
+
+def load_key_status() -> dict[str, dict[str, Any]]:
+    raw = load_keys()
+    status: dict[str, dict[str, Any]] = {}
+    for k in ("nvidia", "openrouter", "gemini"):
+        val = raw.get(k, "")
+        if val:
+            hint = f"{val[:6]}…{val[-4:]}" if len(val) > 12 else "••••••"
+            status[k] = {"configured": True, "hint": hint}
+        else:
+            status[k] = {"configured": False, "hint": ""}
+    return status
+
+
+def load_config() -> dict[str, Any]:
+    cfg = dict(DEFAULT_CONFIG)
+    if CONFIG_FILE.is_file():
+        try:
+            raw = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                cfg.update(raw)
+        except Exception:
+            pass
+    # If nvidia key is not configured and config wasn't customized yet, default to ollama if online
+    return cfg
+
+
+def save_config(new_cfg: dict[str, Any]) -> dict[str, Any]:
+    cfg = load_config()
+    for k, v in new_cfg.items():
+        if k in DEFAULT_CONFIG:
+            cfg[k] = v
+    CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG_FILE.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+    return cfg
+
+
+def probe_ollama() -> tuple[bool, list[str]]:
+    models: list[str] = []
+    try:
+        req = urllib.request.Request(f"{OLLAMA_BASE}/api/tags", method="GET")
+        with urllib.request.urlopen(req, timeout=1.5) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            for m in data.get("models", []):
+                name = m.get("name") or m.get("model")
+                if name:
+                    models.append(name)
+            return True, models
+    except Exception:
+        return False, []
+
+
+def fetch_nvidia_models() -> dict[str, Any]:
+    key = load_keys().get("nvidia", "")
+    if not key:
+        return {"ok": False, "error": "NVIDIA API key not configured.", "models": []}
+    req = urllib.request.Request(
+        "https://integrate.api.nvidia.com/v1/models",
+        headers={"Authorization": f"Bearer {key}"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        ids = sorted({str(m.get("id", "")) for m in data.get("data", []) if m.get("id")})
+        return {"ok": True, "models": ids}
+    except urllib.error.HTTPError as exc:
+        return {"ok": False, "error": f"HTTP {exc.code}", "models": []}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc), "models": []}
+
+
+def capabilities_info() -> dict[str, Any]:
+    return {
+        "uinputAvailable": os.access("/dev/uinput", os.W_OK),
+        "grimAvailable": shutil.which("grim") is not None,
+        "slurpAvailable": shutil.which("slurp") is not None,
+        "sebastianPresent": ai_tools.SEBASTIAN_ROOT.is_dir(),
+        "panicActive": ai_tools.is_panic_active(),
+        "artifactsDir": str(ai_tools.ARTIFACTS_DIR),
+        "auditLogPath": str(ai_tools.AUDIT_LOG_PATH),
+    }
+
+
+def cmd_models() -> int:
+    online, ollama_models = probe_ollama()
+    cfg = load_config()
+    emit({
+        "ollamaOnline": online,
+        "ollamaModels": ollama_models,
+        "keys": load_key_status(),
+        "config": cfg,
+        "capabilities": capabilities_info(),
+    })
+    return 0
+
+
+def cmd_list_nvidia_models() -> int:
+    emit(fetch_nvidia_models())
+    return 0
+
+
+def cmd_save_config() -> int:
+    try:
+        payload = read_stdin_json()
+    except Exception as exc:
+        emit({"ok": False, "error": f"Invalid config payload: {exc}"})
+        return 1
+    cfg = save_config(payload)
+    emit({"ok": True, "config": cfg})
+    return 0
 
 
 def cmd_save_key() -> int:
@@ -109,13 +237,7 @@ def cmd_save_key() -> int:
         return 1
 
     KEYS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    data: dict[str, str] = {}
-    if KEYS_FILE.is_file():
-        try:
-            data = json.loads(KEYS_FILE.read_text(encoding="utf-8"))
-        except Exception:
-            data = {}
-
+    data = load_keys()
     if key:
         data[provider] = key
     else:
@@ -131,7 +253,7 @@ def cmd_save_key() -> int:
     return 0
 
 
-def inspect_path(file_path: str) -> dict:
+def inspect_path(file_path: str) -> dict[str, Any]:
     p = Path(file_path).expanduser()
     if not p.is_file():
         return {"ok": False, "error": f"File not found: {file_path}"}
@@ -143,6 +265,18 @@ def inspect_path(file_path: str) -> dict:
     if ext in IMAGE_EXTS or (mime and mime.startswith("image/")):
         kind = "image"
         preview = ""
+    elif ext == ".pdf":
+        kind = "pdf"
+        preview = "PDF document"
+        try:
+            import pymupdf
+
+            doc = pymupdf.open(str(p))
+            snippet = " ".join((doc[0].get_text() if len(doc) > 0 else "")[:160].split())
+            preview = f"{len(doc)} page(s)" + (f" · {snippet}" if snippet else "")
+            doc.close()
+        except Exception:
+            pass
     elif ext in TEXT_EXTS or (mime and mime.startswith("text/")):
         kind = "text"
         try:
@@ -165,11 +299,6 @@ def inspect_path(file_path: str) -> dict:
     }
 
 
-def cmd_inspect_file(path_arg: str) -> int:
-    emit(inspect_path(path_arg))
-    return 0
-
-
 def cmd_clipboard_attach() -> int:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     ts = int(time.time() * 1000)
@@ -187,16 +316,10 @@ def cmd_clipboard_attach() -> int:
         emit({"ok": False, "error": f"wl-paste unavailable: {exc}"})
         return 1
 
-    # Prefer image if clipboard holds an image
     for img_mime, ext in (("image/png", ".png"), ("image/jpeg", ".jpg"), ("image/webp", ".webp")):
         if img_mime in mime_types:
             out_path = CACHE_DIR / f"clip-{ts}{ext}"
-            res = subprocess.run(
-                ["wl-paste", "--type", img_mime],
-                capture_output=True,
-                timeout=3,
-                check=False,
-            )
+            res = subprocess.run(["wl-paste", "--type", img_mime], capture_output=True, timeout=3, check=False)
             if res.returncode == 0 and res.stdout:
                 out_path.write_bytes(res.stdout)
                 info = inspect_path(str(out_path))
@@ -204,14 +327,7 @@ def cmd_clipboard_attach() -> int:
                 emit(info)
                 return 0
 
-    # Otherwise grab text
-    res = subprocess.run(
-        ["wl-paste", "--no-newline"],
-        capture_output=True,
-        text=True,
-        timeout=2,
-        check=False,
-    )
+    res = subprocess.run(["wl-paste", "--no-newline"], capture_output=True, text=True, timeout=2, check=False)
     text = res.stdout or ""
     if res.returncode == 0 and text.strip():
         out_path = CACHE_DIR / f"clip-{ts}.txt"
@@ -225,202 +341,732 @@ def cmd_clipboard_attach() -> int:
     return 0
 
 
-def build_attachment_text(att: dict) -> str:
-    path = att.get("path", "")
-    name = att.get("name", "file")
-    kind = att.get("kind", "file")
-    if kind == "text" and path and Path(path).is_file():
-        try:
-            content = Path(path).read_text(encoding="utf-8", errors="replace")
-            if len(content) > 12000:
-                content = content[:12000] + "\n... [truncated]"
-            return f"\n\n--- Attached file: {name} ---\n{content}\n--- End of {name} ---"
-        except Exception:
-            return f"\n\n[Attached file: {name} (could not read)]"
-    if kind == "image":
-        return f"\n\n[Attached image: {name}]"
-    return f"\n\n[Attached file: {name} ({att.get('sizeLabel', '')})]"
+def cmd_capture(mode: str) -> int:
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    ts = int(time.time() * 1000)
+    out_path = CACHE_DIR / f"capture-{ts}.png"
 
-
-def stream_mock_reply(prompt: str, attachments: list[dict], provider: str, model: str, agent_mode: bool) -> int:
-    emit({"type": "meta", "provider": provider, "model": model})
-    lower = prompt.lower()
-
-    att_note = ""
-    if attachments:
-        names = ", ".join(a.get("name", "asset") for a in attachments)
-        att_note = f"I received your attachment(s): **{names}**.\n\n"
-
-    show_tool = agent_mode or any(k in lower for k in ("automation", "tool", "preview", "wallpaper", "theme", "workspace", "volume"))
-
-    if provider in {"nvidia", "openrouter", "gemini"}:
-        provider_label = {
-            "nvidia": "NVIDIA NIM",
-            "openrouter": "OpenRouter",
-            "gemini": "Google Gemini",
-        }[provider]
-        reply = (
-            f"{att_note}**{provider_label} UI Preview** (`{model}`)\n\n"
-            f"This is a mockup streaming preview so you can inspect the layout, typography, and controls first. "
-            f"Switch the selector to **Ollama · llama3.2** right now for real local inference, or give me the go-ahead "
-            f"to wire your {provider_label} API key in Phase 1b!\n\n"
-            f"```bash\n# Example: check running Hyprland workspaces\nhyprctl workspaces -j | jq '.[].name'\n```"
-        )
-    elif show_tool:
-        reply = (
-            f"{att_note}Here's a preview of how **Phase 2 System Automation** will work right inside the launcher:\n\n"
-            f"1. Read-only context (active window, clipboard, system metrics) is gathered automatically.\n"
-            f"2. Any system-changing action pauses and renders an inline **Approval Card** below—nothing runs until you click **Approve**."
-        )
+    if mode == "area":
+        slurp = subprocess.run(["slurp"], capture_output=True, text=True, check=False)
+        geom = slurp.stdout.strip()
+        if slurp.returncode != 0 or not geom:
+            emit({"ok": False, "error": "Region selection cancelled"})
+            return 0
+        res = subprocess.run(["grim", "-g", geom, str(out_path)], capture_output=True, text=True, check=False)
     else:
-        reply = (
-            f"{att_note}Hey! You're previewing the **Caelestia Launcher AI Chat** UI.\n\n"
-            f"- **Live local model**: Switch to `Ollama · llama3.2` in the header to chat with your local Llama 3.2 model right now.\n"
-            f"- **Assets**: Use the `+` button to attach files or grab your clipboard.\n"
-            f"- **Phase 2 ready**: Toggle **Agent Tools** in the header to preview inline desktop automation approval cards."
-        )
+        res = subprocess.run(["grim", str(out_path)], capture_output=True, text=True, check=False)
 
-    words = reply.split(" ")
-    for idx, word in enumerate(words):
-        chunk = word if idx == 0 else " " + word
-        emit({"type": "delta", "text": chunk})
-        time.sleep(0.022)
+    if res.returncode != 0 or not out_path.is_file():
+        emit({"ok": False, "error": f"Screenshot failed: {res.stderr.strip()}"})
+        return 1
 
-    if show_tool:
-        emit({
-            "type": "tool_preview",
-            "tool": {
-                "id": f"tool-{int(time.time() * 1000)}",
-                "title": "Switch Wallpaper & Sync M3 Scheme",
-                "category": "caelestia",
-                "command": "caelestia wallpaper -r",
-                "summary": "Preview action card — in Phase 2, approving executes this desktop command and reports output back to the chat.",
-                "status": "pending",
-            },
-        })
-
-    emit({"type": "done"})
+    info = inspect_path(str(out_path))
+    info["name"] = "region.png" if mode == "area" else "screenshot.png"
+    emit(info)
     return 0
 
 
-def stream_ollama_reply(messages: list[dict], model: str, agent_mode: bool) -> int:
-    emit({"type": "meta", "provider": "ollama", "model": model})
+def _extract_attachment_parts(att: dict[str, Any]) -> tuple[str, list[tuple[str, str]]]:
+    """Return (text_block, [(mime, base64_data), ...]) for any uploaded artifact."""
+    path_str = str(att.get("path", "") or "")
+    name = str(att.get("name", "asset"))
+    kind = str(att.get("kind", "file"))
+    p = Path(path_str) if path_str else None
+    images: list[tuple[str, str]] = []
 
-    system_prompt = (
-        "You are a concise, helpful desktop AI assistant embedded inside the Caelestia Hyprland Quickshell launcher on Arch Linux. "
-        "Keep answers clear, well-structured, and compact enough to read comfortably in a launcher chat panel."
-    )
-    if agent_mode:
-        system_prompt += (
-            " The user has Agent Tools preview enabled. If they ask for a desktop automation task, explain briefly what command or step you would run."
-        )
+    if kind == "image" and p and p.is_file():
+        mime, _ = mimetypes.guess_type(str(p))
+        mime = mime or "image/png"
+        try:
+            raw = p.read_bytes()
+            if len(raw) <= 10 * 1024 * 1024:
+                images.append((mime, base64.b64encode(raw).decode("ascii")))
+            return f"\n\n[Attached image: {name}]", images
+        except Exception as exc:
+            return f"\n\n[Attached image {name}: failed to read ({exc})]", images
 
-    api_messages: list[dict] = [{"role": "system", "content": system_prompt}]
-    last_attachments: list[dict] = []
+    if kind == "pdf" and p and p.is_file():
+        try:
+            import pymupdf
 
-    for msg in messages:
-        role = msg.get("role", "user")
-        if role not in {"user", "assistant"}:
+            doc = pymupdf.open(str(p))
+            pages_text: list[str] = []
+            for idx, page in enumerate(doc):
+                if idx >= 15:
+                    pages_text.append(f"... [{len(doc) - 15} more pages omitted]")
+                    break
+                txt = page.get_text().strip()
+                if txt:
+                    pages_text.append(f"[Page {idx + 1}]\n{txt}")
+            joined = "\n\n".join(pages_text).strip()
+            if len(joined) < 120:
+                # Scanned / visual PDF: render up to 3 pages as PNGs for vision models
+                for idx in range(min(3, len(doc))):
+                    pix = doc[idx].get_pixmap(dpi=130)
+                    images.append(("image/png", base64.b64encode(pix.tobytes("png")).decode("ascii")))
+                doc.close()
+                return f"\n\n--- Attached PDF (rendered pages for visual reading): {name} ---\n{joined}", images
+            doc.close()
+            if len(joined) > 16000:
+                joined = joined[:16000] + "\n... [truncated]"
+            return f"\n\n--- Attached PDF: {name} ---\n{joined}\n--- End of {name} ---", images
+        except Exception as exc:
+            return f"\n\n[Attached PDF {name}: parse failed ({exc})]", images
+
+    if p and p.is_file():
+        if kind == "text":
+            try:
+                content = p.read_text(encoding="utf-8", errors="replace")
+                if len(content) > 16000:
+                    content = content[:16000] + "\n... [truncated]"
+                return f"\n\n--- Attached file: {name} ---\n{content}\n--- End of {name} ---", images
+            except Exception as exc:
+                return f"\n\n[Attached file {name}: read error ({exc})]", images
+        return f"\n\n[Attached binary/asset file: {name} at {path_str} ({att.get('sizeLabel', '')})]", images
+
+    preview = str(att.get("preview", "") or "")
+    return f"\n\n[Attached asset: {name}" + (f" — {preview}" if preview else "") + "]", images
+
+
+def _build_openai_messages(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    api_msgs: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}]
+    for msg in history:
+        role = msg.get("role")
+        if role not in {"user", "assistant", "tool"}:
             continue
-        content = str(msg.get("content", ""))
+        if role == "tool":
+            api_msgs.append(msg)
+            continue
+        if role == "assistant" and msg.get("tool_calls"):
+            api_msgs.append({
+                "role": "assistant",
+                "content": msg.get("content") or "",
+                "tool_calls": msg["tool_calls"],
+            })
+            continue
+
+        text = str(msg.get("content", ""))
         atts = msg.get("attachments") or []
-        images_b64: list[str] = []
-
+        imgs: list[tuple[str, str]] = []
         if role == "user" and atts:
-            last_attachments = atts
             for att in atts:
-                content += build_attachment_text(att)
-                if att.get("kind") == "image" and att.get("path") and Path(att["path"]).is_file():
-                    try:
-                        raw = Path(att["path"]).read_bytes()
-                        if len(raw) <= 8 * 1024 * 1024:
-                            images_b64.append(base64.b64encode(raw).decode("ascii"))
-                    except Exception:
-                        pass
+                t_block, att_imgs = _extract_attachment_parts(att)
+                text += t_block
+                imgs.extend(att_imgs)
 
-        entry: dict = {"role": role, "content": content}
-        # Only pass raw image payload for vision-capable model names to avoid Ollama 400 on text-only llama3.2
-        if images_b64 and any(v in model.lower() for v in ("vision", "llava", "moondream", "minicpm", "qwen2.5vl", "gemma3", "pixtral")):
-            entry["images"] = images_b64
-        api_messages.append(entry)
+        if imgs:
+            parts: list[dict[str, Any]] = [{"type": "text", "text": text}]
+            for mime, b64 in imgs:
+                parts.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
+            api_msgs.append({"role": role, "content": parts})
+        else:
+            api_msgs.append({"role": role, "content": text})
+    return api_msgs
 
-    body = json.dumps({
+
+def _stream_openai_turn(
+    url: str,
+    headers: dict[str, str],
+    model: str,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]] | None,
+    extra_body: dict[str, Any] | None = None,
+) -> tuple[str, list[dict[str, Any]]]:
+    """Stream one OpenAI-compatible chat completions turn, returning (content, tool_calls)."""
+    body: dict[str, Any] = {
         "model": model,
-        "messages": api_messages,
+        "messages": messages,
         "stream": True,
-    }).encode("utf-8")
+        "max_tokens": 2048,
+        "temperature": 0.3,
+    }
+    if tools:
+        body["tools"] = tools
+        body["tool_choice"] = "auto"
+    if extra_body:
+        body.update(extra_body)
+
+    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
+
+    full_content: list[str] = []
+    tool_acc: dict[int, dict[str, Any]] = {}
+
+    with urllib.request.urlopen(req, timeout=90) as resp:
+        for raw_line in resp:
+            line = raw_line.decode("utf-8", errors="replace").strip()
+            if not line or not line.startswith("data:"):
+                continue
+            payload_str = line[5:].strip()
+            if payload_str == "[DONE]":
+                break
+            try:
+                chunk = json.loads(payload_str)
+            except json.JSONDecodeError:
+                continue
+
+            choices = chunk.get("choices") or []
+            if not choices:
+                continue
+            delta = choices[0].get("delta") or {}
+
+            text_piece = delta.get("content")
+            if text_piece:
+                full_content.append(text_piece)
+                emit({"type": "delta", "text": text_piece})
+
+            for tc in delta.get("tool_calls") or []:
+                idx = int(tc.get("index", 0))
+                slot = tool_acc.setdefault(idx, {
+                    "id": tc.get("id") or f"call_{idx}_{int(time.time() * 1000)}",
+                    "type": "function",
+                    "function": {"name": "", "arguments": ""},
+                })
+                if tc.get("id"):
+                    slot["id"] = tc["id"]
+                fn = tc.get("function") or {}
+                if fn.get("name"):
+                    slot["function"]["name"] += fn["name"]
+                if fn.get("arguments"):
+                    slot["function"]["arguments"] += fn["arguments"]
+
+    ordered_calls = [tool_acc[i] for i in sorted(tool_acc)]
+    return "".join(full_content), ordered_calls
+
+
+def _stream_ollama_turn(
+    messages: list[dict[str, Any]],
+    model: str,
+    tools: list[dict[str, Any]] | None,
+) -> tuple[str, list[dict[str, Any]]]:
+    """Run one Ollama /api/chat streaming turn."""
+    ollama_msgs: list[dict[str, Any]] = []
+    for msg in messages:
+        role = msg.get("role")
+        content = msg.get("content", "")
+        if isinstance(content, list):
+            txt_parts = [p.get("text", "") for p in content if p.get("type") == "text"]
+            imgs = []
+            for p in content:
+                if p.get("type") == "image_url":
+                    u = (p.get("image_url") or {}).get("url", "")
+                    if ";base64," in u:
+                        imgs.append(u.split(";base64,", 1)[1])
+            entry: dict[str, Any] = {"role": role, "content": "\n".join(txt_parts)}
+            if imgs and any(v in model.lower() for v in ("vision", "llava", "moondream", "minicpm", "vl", "gemma3", "pixtral")):
+                entry["images"] = imgs
+            ollama_msgs.append(entry)
+        else:
+            entry = {"role": role, "content": str(content)}
+            if msg.get("tool_calls"):
+                entry["tool_calls"] = [
+                    {
+                        "function": {
+                            "name": tc["function"]["name"],
+                            "arguments": json.loads(tc["function"].get("arguments") or "{}"),
+                        }
+                    }
+                    for tc in msg["tool_calls"]
+                ]
+            ollama_msgs.append(entry)
+
+    body: dict[str, Any] = {
+        "model": model,
+        "messages": ollama_msgs,
+        "stream": True,
+    }
+    if tools:
+        body["tools"] = tools
 
     req = urllib.request.Request(
         f"{OLLAMA_BASE}/api/chat",
-        data=body,
+        data=json.dumps(body).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
 
-    try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            for raw_line in resp:
-                line = raw_line.decode("utf-8", errors="replace").strip()
-                if not line:
-                    continue
-                try:
-                    chunk = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                delta = chunk.get("message", {}).get("content", "")
-                if delta:
-                    emit({"type": "delta", "text": delta})
-                if chunk.get("done"):
-                    break
-    except urllib.error.URLError as exc:
-        emit({"type": "error", "message": f"Could not reach Ollama at {OLLAMA_BASE}: {exc.reason}"})
-        return 1
-    except Exception as exc:
-        emit({"type": "error", "message": f"Ollama error: {exc}"})
-        return 1
+    full_content: list[str] = []
+    tool_calls: list[dict[str, Any]] = []
 
-    if agent_mode:
-        last_user = next((m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), "")
-        if any(k in last_user.lower() for k in ("wallpaper", "theme", "workspace", "volume", "brightness", "open", "focus", "note")):
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        for raw_line in resp:
+            line = raw_line.decode("utf-8", errors="replace").strip()
+            if not line:
+                continue
+            try:
+                chunk = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            msg = chunk.get("message") or {}
+            delta = msg.get("content") or ""
+            if delta:
+                full_content.append(delta)
+                emit({"type": "delta", "text": delta})
+            for idx, tc in enumerate(msg.get("tool_calls") or []):
+                fn = tc.get("function") or {}
+                raw_args = fn.get("arguments", {})
+                arg_str = json.dumps(raw_args) if isinstance(raw_args, dict) else str(raw_args)
+                tool_calls.append({
+                    "id": f"ollama_{idx}_{int(time.time() * 1000)}",
+                    "type": "function",
+                    "function": {"name": fn.get("name", ""), "arguments": arg_str},
+                })
+            if chunk.get("done"):
+                break
+
+    return "".join(full_content), tool_calls
+
+
+def _build_gemini_payload(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None) -> dict[str, Any]:
+    contents: list[dict[str, Any]] = []
+    for msg in messages:
+        role = msg.get("role")
+        if role == "system":
+            continue
+        if role == "tool":
+            contents.append({
+                "role": "user",
+                "parts": [{
+                    "functionResponse": {
+                        "name": msg.get("name") or "tool",
+                        "response": {"result": msg.get("content", "")},
+                    }
+                }],
+            })
+            continue
+        g_role = "model" if role == "assistant" else "user"
+        parts: list[dict[str, Any]] = []
+        content = msg.get("content", "")
+        if isinstance(content, list):
+            for item in content:
+                if item.get("type") == "text":
+                    parts.append({"text": item.get("text", "")})
+                elif item.get("type") == "image_url":
+                    url = (item.get("image_url") or {}).get("url", "")
+                    if url.startswith("data:") and ";base64," in url:
+                        meta, b64 = url.split(";base64,", 1)
+                        mime = meta[5:] or "image/png"
+                        parts.append({"inlineData": {"mimeType": mime, "data": b64}})
+        elif str(content):
+            parts.append({"text": str(content)})
+
+        for tc in msg.get("tool_calls") or []:
+            fn = tc.get("function") or {}
+            try:
+                arg_obj = json.loads(fn.get("arguments") or "{}")
+            except Exception:
+                arg_obj = {}
+            parts.append({"functionCall": {"name": fn.get("name", ""), "args": arg_obj}})
+
+        if parts:
+            contents.append({"role": g_role, "parts": parts})
+
+    body: dict[str, Any] = {
+        "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+        "contents": contents,
+        "generationConfig": {"temperature": 0.3, "maxOutputTokens": 2048},
+    }
+    if tools:
+        body["tools"] = [{
+            "functionDeclarations": [
+                {
+                    "name": t["function"]["name"],
+                    "description": t["function"]["description"],
+                    "parameters": t["function"]["parameters"],
+                }
+                for t in tools
+            ]
+        }]
+    return body
+
+
+def _stream_gemini_turn(
+    api_key: str,
+    model: str,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]] | None,
+) -> tuple[str, list[dict[str, Any]]]:
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse&key={api_key}"
+    body = _build_gemini_payload(messages, tools)
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+
+    full_content: list[str] = []
+    tool_calls: list[dict[str, Any]] = []
+
+    with urllib.request.urlopen(req, timeout=90) as resp:
+        for raw_line in resp:
+            line = raw_line.decode("utf-8", errors="replace").strip()
+            if not line or not line.startswith("data:"):
+                continue
+            payload_str = line[5:].strip()
+            try:
+                chunk = json.loads(payload_str)
+            except json.JSONDecodeError:
+                continue
+            cands = chunk.get("candidates") or []
+            if not cands:
+                continue
+            parts = (cands[0].get("content") or {}).get("parts") or []
+            for p in parts:
+                if p.get("text"):
+                    full_content.append(p["text"])
+                    emit({"type": "delta", "text": p["text"]})
+                if p.get("functionCall"):
+                    fc = p["functionCall"]
+                    tool_calls.append({
+                        "id": f"gem_{len(tool_calls)}_{int(time.time() * 1000)}",
+                        "type": "function",
+                        "function": {
+                            "name": fc.get("name", ""),
+                            "arguments": json.dumps(fc.get("args") or {}),
+                        },
+                    })
+    return "".join(full_content), tool_calls
+
+
+_INLINE_TC_RE = re.compile(
+    r"<\|tool_call\|?>\s*call:(?:[a-zA-Z0-9_-]+:)?([a-zA-Z0-9_]+)\s*(\{.*?\})\s*(?:<\|tool_call\|?>|<\|/tool_call\|?>)",
+    re.DOTALL,
+)
+
+
+def _parse_loose_tool_args(raw_obj: str) -> dict[str, Any]:
+    """Parse JSON or unquoted-key JS-like objects from fallback text tool calls."""
+    try:
+        parsed = json.loads(raw_obj)
+        if isinstance(parsed, dict):
+            return parsed
+    except Exception:
+        pass
+    quoted = re.sub(r'([{\[,]\s*)([a-zA-Z_][a-zA-Z0-9_]*)\s*:', r'\1"\2":', raw_obj)
+    quoted = re.sub(r",\s*}", "}", quoted)
+    try:
+        parsed = json.loads(quoted)
+        if isinstance(parsed, dict):
+            return parsed
+    except Exception:
+        pass
+    return {}
+
+
+def _extract_inline_tool_calls(text: str) -> tuple[str, list[dict[str, Any]]]:
+    """Recover inline `<|tool_call>call:default:fn{...}<|tool_call|>` if a model emitted text instead of tool_calls."""
+    if not text or "<|tool_call" not in text:
+        return text, []
+    found: list[dict[str, Any]] = []
+    for idx, m in enumerate(_INLINE_TC_RE.finditer(text)):
+        fn_name = m.group(1).strip()
+        args = _parse_loose_tool_args(m.group(2).strip())
+        found.append({
+            "id": f"inline_{idx}_{int(time.time() * 1000)}",
+            "type": "function",
+            "function": {
+                "name": fn_name,
+                "arguments": json.dumps(args, ensure_ascii=False),
+            },
+        })
+    cleaned = _INLINE_TC_RE.sub("", text).strip()
+    return cleaned, found
+
+
+def _run_agent_loop(
+    provider: str,
+    model: str,
+    api_messages: list[dict[str, Any]],
+    agent_mode: bool,
+    safety_mode: str,
+    enable_thinking: bool,
+    keys: dict[str, str],
+    cfg: dict[str, Any],
+) -> int:
+    emit({"type": "meta", "provider": provider, "model": model})
+    tools = ai_tools.get_tool_definitions() if agent_mode else ai_tools.get_companion_tool_definitions()
+    ctx = {"keys": keys, "config": cfg}
+
+    for _round in range(6):
+        try:
+            if provider == "nvidia":
+                api_key = keys.get("nvidia", "")
+                if not api_key:
+                    emit({"type": "error", "message": "NVIDIA NIM API key not configured. Add it in API Keys or Nexus > AI & automation."})
+                    return 1
+                headers = {
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                }
+                extra = {"chat_template_kwargs": {"enable_thinking": bool(enable_thinking)}}
+                text_out, tool_calls = _stream_openai_turn(
+                    "https://integrate.api.nvidia.com/v1/chat/completions",
+                    headers,
+                    model,
+                    api_messages,
+                    tools,
+                    extra,
+                )
+            elif provider == "openrouter":
+                api_key = keys.get("openrouter", "")
+                if not api_key:
+                    emit({"type": "error", "message": "OpenRouter API key not configured. Add it in API Keys or Nexus > AI & automation."})
+                    return 1
+                headers = {
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                    "HTTP-Referer": "https://github.com/OVERxPOWERED/op-caelestia-shell",
+                    "X-Title": "Caelestia AI",
+                }
+                text_out, tool_calls = _stream_openai_turn(
+                    "https://openrouter.ai/api/v1/chat/completions",
+                    headers,
+                    model,
+                    api_messages,
+                    tools,
+                )
+            elif provider == "gemini":
+                api_key = keys.get("gemini", "")
+                if not api_key:
+                    emit({"type": "error", "message": "Gemini API key not configured. Add it in API Keys or Nexus > AI & automation."})
+                    return 1
+                text_out, tool_calls = _stream_gemini_turn(api_key, model, api_messages, tools)
+            elif provider == "ollama":
+                text_out, tool_calls = _stream_ollama_turn(api_messages, model, tools)
+            else:
+                emit({"type": "error", "message": f"Unsupported provider: {provider}"})
+                return 1
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="replace")[:360]
+            emit({"type": "error", "message": f"{provider.upper()} HTTP {exc.code}: {err_body}"})
+            return 1
+        except urllib.error.URLError as exc:
+            emit({"type": "error", "message": f"Network error reaching {provider}: {exc.reason}"})
+            return 1
+        except Exception as exc:
+            emit({"type": "error", "message": f"{provider} error: {exc}"})
+            return 1
+
+        if not tool_calls and text_out:
+            cleaned_text, inline_calls = _extract_inline_tool_calls(text_out)
+            if inline_calls:
+                text_out = cleaned_text
+                tool_calls = inline_calls
+
+        if not tool_calls:
+            emit({"type": "done"})
+            return 0
+
+        api_messages.append({
+            "role": "assistant",
+            "content": text_out or "",
+            "tool_calls": tool_calls,
+        })
+
+        for idx, tc in enumerate(tool_calls):
+            fn_name = tc["function"]["name"]
+            raw_args = tc["function"].get("arguments") or "{}"
+            try:
+                args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+            except Exception:
+                args = {}
+
+            allowed, reason, needs_confirm = ai_tools.check_security(fn_name, args, safety_mode)
+            title, cat, cmd_preview = ai_tools.describe_tool_action(fn_name, args)
+
+            if not allowed:
+                result = {"success": False, "error": f"Security Policy Blocked: {reason}"}
+                emit({
+                    "type": "tool_event",
+                    "tool": {
+                        "id": tc.get("id", f"t-{idx}"),
+                        "name": fn_name,
+                        "title": title,
+                        "category": cat,
+                        "command": cmd_preview,
+                        "status": "blocked",
+                        "summary": reason,
+                    },
+                })
+                api_messages.append({
+                    "role": "tool",
+                    "tool_call_id": tc.get("id", fn_name),
+                    "name": fn_name,
+                    "content": json.dumps(result),
+                })
+                continue
+
+            if needs_confirm:
+                # Pause loop and let the user Approve / Deny in the chat UI
+                remaining = tool_calls[idx + 1 :]
+                emit({
+                    "type": "tool_confirm",
+                    "tool": {
+                        "id": tc.get("id", f"t-{idx}"),
+                        "name": fn_name,
+                        "args": args,
+                        "title": title,
+                        "category": cat,
+                        "command": cmd_preview,
+                        "summary": reason,
+                        "status": "pending",
+                    },
+                    "resumeState": {
+                        "provider": provider,
+                        "model": model,
+                        "agentMode": agent_mode,
+                        "safetyMode": safety_mode,
+                        "enableThinking": enable_thinking,
+                        "apiMessages": api_messages,
+                        "pendingCall": tc,
+                        "remainingCalls": remaining,
+                    },
+                })
+                return 0
+
+            result = ai_tools.execute_tool(fn_name, args, ctx)
+            summary = result.get("message") or result.get("note") or result.get("error") or ("Done" if result.get("success") else "Failed")
             emit({
-                "type": "tool_preview",
+                "type": "tool_event",
                 "tool": {
-                    "id": f"tool-{int(time.time() * 1000)}",
-                    "title": "Proposed Desktop Action (Phase 2 Preview)",
-                    "category": "hyprland",
-                    "command": "hyprctl dispatch ...",
-                    "summary": "Agent tool execution will hook directly into Hyprland & Caelestia IPC in Phase 2.",
-                    "status": "pending",
+                    "id": tc.get("id", f"t-{idx}"),
+                    "name": fn_name,
+                    "title": title,
+                    "category": cat,
+                    "command": cmd_preview,
+                    "status": "done" if result.get("success") else "error",
+                    "summary": str(summary),
                 },
+            })
+            if result.get("artifact"):
+                emit({"type": "artifact", "artifact": result["artifact"]})
+
+            api_messages.append({
+                "role": "tool",
+                "tool_call_id": tc.get("id", fn_name),
+                "name": fn_name,
+                "content": json.dumps(result, ensure_ascii=False),
             })
 
     emit({"type": "done"})
     return 0
 
 
-def cmd_chat(payload_path: str | None) -> int:
+def cmd_chat() -> int:
     try:
-        if payload_path:
-            payload = json.loads(Path(payload_path).read_text(encoding="utf-8") or "{}")
-        else:
-            payload = read_stdin_json()
+        payload = read_stdin_json()
     except Exception as exc:
         emit({"type": "error", "message": f"Invalid chat payload: {exc}"})
         return 1
 
-    provider = str(payload.get("provider", "ollama")).strip().lower()
-    model = str(payload.get("model", "llama3.2:latest")).strip()
-    agent_mode = bool(payload.get("agentMode", False))
-    messages = payload.get("messages") or []
+    cfg = load_config()
+    keys = load_keys()
 
-    last_user = next((m for m in reversed(messages) if m.get("role") == "user"), {})
-    prompt = str(last_user.get("content", ""))
-    attachments = last_user.get("attachments") or []
+    provider = str(payload.get("provider") or cfg.get("provider", "nvidia")).strip().lower()
+    model = str(payload.get("model") or "").strip()
+    if not model:
+        model = str(cfg.get(f"{provider}Model") or "nvidia/nemotron-3.5-super-vl-120b-a12b")
+    if payload.get("imageGenModel"):
+        cfg["imageGenModel"] = str(payload["imageGenModel"]).strip()
+    agent_mode = bool(payload.get("agentMode", cfg.get("agentMode", True)))
+    safety_mode = str(payload.get("safetyMode") or cfg.get("safetyMode", "standard"))
+    enable_thinking = bool(payload.get("enableThinking", cfg.get("enableThinking", False)))
+    history = payload.get("messages") or []
 
-    if provider == "ollama":
-        return stream_ollama_reply(messages, model or "llama3.2:latest", agent_mode)
+    api_messages = _build_openai_messages(history)
+    return _run_agent_loop(provider, model, api_messages, agent_mode, safety_mode, enable_thinking, keys, cfg)
 
-    return stream_mock_reply(prompt, attachments, provider, model, agent_mode)
+
+def cmd_resume() -> int:
+    try:
+        payload = read_stdin_json()
+    except Exception as exc:
+        emit({"type": "error", "message": f"Invalid resume payload: {exc}"})
+        return 1
+
+    approved = bool(payload.get("approved", False))
+    state = payload.get("resumeState") or {}
+    cfg = load_config()
+    keys = load_keys()
+    ctx = {"keys": keys, "config": cfg}
+
+    provider = str(state.get("provider") or cfg.get("provider", "nvidia"))
+    model = str(state.get("model") or cfg.get(f"{provider}Model", ""))
+    agent_mode = bool(state.get("agentMode", True))
+    safety_mode = str(state.get("safetyMode", "standard"))
+    enable_thinking = bool(state.get("enableThinking", False))
+    api_messages: list[dict[str, Any]] = list(state.get("apiMessages") or [])
+    pending = state.get("pendingCall") or {}
+    remaining = list(state.get("remainingCalls") or [])
+
+    fn_name = (pending.get("function") or {}).get("name", "")
+    raw_args = (pending.get("function") or {}).get("arguments") or "{}"
+    try:
+        args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+    except Exception:
+        args = {}
+
+    title, cat, cmd_preview = ai_tools.describe_tool_action(fn_name, args)
+    if approved:
+        result = ai_tools.execute_tool(fn_name, args, ctx)
+        summary = result.get("message") or result.get("stdout", "").strip()[:160] or result.get("error") or "Executed"
+        emit({
+            "type": "tool_event",
+            "tool": {
+                "id": pending.get("id", "resumed"),
+                "name": fn_name,
+                "title": title,
+                "category": cat,
+                "command": cmd_preview,
+                "status": "done" if result.get("success") else "error",
+                "summary": str(summary),
+            },
+        })
+        if result.get("artifact"):
+            emit({"type": "artifact", "artifact": result["artifact"]})
+    else:
+        result = {"success": False, "denied_by_user": True, "message": "User denied this action."}
+
+    api_messages.append({
+        "role": "tool",
+        "tool_call_id": pending.get("id", fn_name),
+        "name": fn_name,
+        "content": json.dumps(result, ensure_ascii=False),
+    })
+
+    for rem_tc in remaining:
+        r_name = (rem_tc.get("function") or {}).get("name", "")
+        api_messages.append({
+            "role": "tool",
+            "tool_call_id": rem_tc.get("id", r_name),
+            "name": r_name,
+            "content": json.dumps({"success": False, "skipped": True}),
+        })
+
+    return _run_agent_loop(provider, model, api_messages, agent_mode, safety_mode, enable_thinking, keys, cfg)
+
+
+def cmd_panic(action: str) -> int:
+    if action == "trigger":
+        ai_tools.trigger_panic()
+    else:
+        ai_tools.clear_panic()
+    emit({"ok": True, "panicActive": ai_tools.is_panic_active()})
+    return 0
+
+
+def cmd_audit_log() -> int:
+    path = ai_tools.AUDIT_LOG_PATH
+    entries: list[dict[str, Any]] = []
+    if path.is_file():
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()[-25:]
+        for ln in reversed(lines):
+            try:
+                entries.append(json.loads(ln))
+            except Exception:
+                pass
+    emit({"ok": True, "entries": entries})
+    return 0
 
 
 def main() -> int:
@@ -431,15 +1077,29 @@ def main() -> int:
     cmd = sys.argv[1]
     if cmd == "models":
         return cmd_models()
+    if cmd == "list-nvidia-models":
+        return cmd_list_nvidia_models()
+    if cmd == "save-config":
+        return cmd_save_config()
     if cmd == "save-key":
         return cmd_save_key()
     if cmd == "inspect-file" and len(sys.argv) >= 3:
-        return cmd_inspect_file(sys.argv[2])
+        emit(inspect_path(sys.argv[2]))
+        return 0
     if cmd == "clipboard-attach":
         return cmd_clipboard_attach()
+    if cmd == "capture-screen":
+        return cmd_capture("fullscreen")
+    if cmd == "capture-area":
+        return cmd_capture("area")
     if cmd == "chat":
-        payload_path = sys.argv[2] if len(sys.argv) >= 3 else None
-        return cmd_chat(payload_path)
+        return cmd_chat()
+    if cmd == "resume":
+        return cmd_resume()
+    if cmd == "panic" and len(sys.argv) >= 3:
+        return cmd_panic(sys.argv[2])
+    if cmd == "audit-log":
+        return cmd_audit_log()
 
     emit({"ok": False, "error": f"Unknown command: {cmd}"})
     return 2

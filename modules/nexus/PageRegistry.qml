@@ -125,6 +125,12 @@ QtObject {
             description: Tr.tr("UI language, weather location, display units"),
             category: "shell"
         },
+        {
+            label: Tr.tr("AI & automation"),
+            icon: "auto_awesome",
+            description: Tr.tr("Providers, custom NVIDIA models, API keys, system automation"),
+            category: "shell"
+        },
 
         // About
         {

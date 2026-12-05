@@ -267,6 +267,14 @@ QtObject {
                 }
             }
         },
+        Component {
+            // AI & automation
+            StackPage {
+                Component {
+                    AiPage {}
+                }
+            }
+        },
 
         // About
         Component {

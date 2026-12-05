@@ -12,9 +12,15 @@ Singleton {
     id: root
 
     property var currentWindow: null
+    property int pendingPageIdx: -1
 
     function create(parent: Item, props: var): void {
         if (root.currentWindow) {
+            if (root.pendingPageIdx >= 0) {
+                root.currentWindow.nexusItem.nState.currentPageIdx = root.pendingPageIdx;
+                root.pendingPageIdx = -1;
+                return;
+            }
             root.currentWindow.destroy();
             root.currentWindow = null;
             return;
@@ -32,6 +38,8 @@ Singleton {
         FloatingWindow {
             id: win
 
+            readonly property alias nexusItem: nexus
+
             color: Colours.tPalette.m3surface
             surfaceFormat.opaque: false
 
@@ -47,6 +55,14 @@ Singleton {
 
             implicitWidth: nexus.implicitWidth
             implicitHeight: nexus.implicitHeight
+
+            minimumSize.width: contentItem.Tokens.sizes.nexus.minWidth
+            minimumSize.height: contentItem.Tokens.sizes.nexus.minHeight
+
+            contentItem.Config.screen: screen.name
+            contentItem.Tokens.screen: screen.name
+
+            title: Tr.tr("Nexus — %1").arg(PageRegistry.pages[nexus.nState.currentPageIdx].label)
 
             // The size follows the screen, but the compositor only reads the implicit size when the
             // window is created. When the screen changes (e.g. a new display scale), resize and
@@ -85,14 +101,6 @@ Singleton {
                 }
             }
 
-            minimumSize.width: contentItem.Tokens.sizes.nexus.minWidth
-            minimumSize.height: contentItem.Tokens.sizes.nexus.minHeight
-
-            contentItem.Config.screen: screen.name
-            contentItem.Tokens.screen: screen.name
-
-            title: Tr.tr("Nexus — %1").arg(PageRegistry.pages[nexus.nState.currentPageIdx].label)
-
             Nexus {
                 id: nexus
 
@@ -100,6 +108,13 @@ Singleton {
                 nState.screen: win.screen
                 nState.isWindow: true
                 onClose: win.destroy()
+
+                Component.onCompleted: {
+                    if (root.pendingPageIdx >= 0) {
+                        nState.currentPageIdx = root.pendingPageIdx;
+                        root.pendingPageIdx = -1;
+                    }
+                }
             }
 
             Behavior on color {

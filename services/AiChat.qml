@@ -9,12 +9,46 @@ import qs.utils
 Singleton {
     id: root
 
-    property string provider: "ollama" // "ollama" | "nvidia" | "openrouter" | "gemini" | "mock"
-    property string model: "llama3.2:latest"
-    property bool agentMode: false
+    property string provider: "nvidia" // "nvidia" | "ollama" | "openrouter" | "gemini"
+    property string nvidiaModel: "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    property string openrouterModel: "anthropic/claude-3.5-sonnet"
+    property string geminiModel: "gemini-2.5-flash"
+    property string ollamaModel: "llama3.2:latest"
+    property string visionModel: "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    property string imageGenModel: "black-forest-labs/flux.1-dev"
+
+    property var customNvidiaModels: [
+        "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+        "mistralai/mistral-large-4-1t-a52b",
+        "moonshotai/kimi-k3.1-pro"
+    ]
+    property var customImageGenModels: [
+        "black-forest-labs/flux.1-dev",
+        "black-forest-labs/flux.1-schnell",
+        "black-forest-labs/flux.1-kontext-dev"
+    ]
+    property var nvidiaCatalogModels: []
+    property bool fetchingNvidiaModels: false
+
+    property bool agentMode: true
+    property string safetyMode: "standard" // "strict" | "standard" | "autonomous"
+    property bool enableThinking: false
+    property bool showToolTrace: true
+
     property bool streaming: false
     property bool ollamaOnline: false
     property var ollamaModels: ["llama3.2:latest"]
+    property var capabilities: ({
+        uinputAvailable: false,
+        grimAvailable: false,
+        slurpAvailable: false,
+        sebastianPresent: false,
+        panicActive: false,
+        artifactsDir: `${Paths.home}/Documents/Caelestia-AI`,
+        auditLogPath: ""
+    })
     property var keyStatus: ({
         nvidia: {
             configured: false,
@@ -30,26 +64,39 @@ Singleton {
         }
     })
 
-    // Conversation state: [{ id, role, content, attachments, provider, model, streaming, error, toolCard }]
+    // Conversation state: [{ id, role, content, attachments, provider, model, streaming, error, toolEvents, toolCard, artifacts }]
     property var messages: []
     // Pending composer attachments: [{ id, kind, name, path, sizeLabel, preview }]
     property var attachments: []
+    // Sent prompt history for Up/Down arrow key traversal
+    property var promptHistory: []
+    property int historyIndex: -1
+    property string draftPrompt: ""
     property string statusNotice: ""
 
     readonly property string scriptPath: `${Quickshell.shellDir}/scripts/ai-chat.py`
-    readonly property string payloadPath: `${Paths.cache}/ai-chat-payload.json`
+    readonly property string model: {
+        switch (provider) {
+        case "nvidia":
+            return nvidiaModel;
+        case "openrouter":
+            return openrouterModel;
+        case "gemini":
+            return geminiModel;
+        default:
+            return ollamaModel;
+        }
+    }
     readonly property string activeProviderLabel: {
         switch (provider) {
-        case "ollama":
-            return "Ollama";
         case "nvidia":
-            return "NVIDIA NIM";
+            return "NVIDIA";
         case "openrouter":
             return "OpenRouter";
         case "gemini":
             return "Gemini";
         default:
-            return "Demo Mock";
+            return "Ollama";
         }
     }
     readonly property string activeModelShort: {
@@ -57,46 +104,69 @@ Singleton {
         const parts = clean.split("/");
         return parts[parts.length - 1] || clean;
     }
-    readonly property var providerPresets: [
+    readonly property string activeImageModelShort: {
+        const clean = (imageGenModel || "").trim();
+        const parts = clean.split("/");
+        return parts[parts.length - 1] || clean;
+    }
+    readonly property var imageGenPresets: [
         {
-            id: "ollama",
-            label: "Ollama (Local)",
-            icon: "memory",
-            defaultModel: ollamaModels.length > 0 ? ollamaModels[0] : "llama3.2:latest",
-            badge: ollamaOnline ? "Live" : "Offline",
-            isLive: ollamaOnline
+            id: "black-forest-labs/flux.1-dev",
+            label: "FLUX.1 Dev",
+            icon: "auto_awesome",
+            subtitle: "30-step NVIDIA GenAI flagship",
+            badge: keyStatus.nvidia?.configured ? "Best" : "No Key",
+            isLive: Boolean(keyStatus.nvidia?.configured)
         },
+        {
+            id: "black-forest-labs/flux.1-schnell",
+            label: "FLUX.1 Schnell",
+            icon: "bolt",
+            subtitle: "4-step fast NVIDIA GenAI",
+            badge: keyStatus.nvidia?.configured ? "Fast" : "No Key",
+            isLive: Boolean(keyStatus.nvidia?.configured)
+        },
+        {
+            id: "black-forest-labs/flux.1-kontext-dev",
+            label: "FLUX.1 Kontext Dev",
+            icon: "brush",
+            subtitle: "Image editing (needs source image)",
+            badge: "Edit",
+            isLive: false
+        }
+    ]
+    readonly property var providerPresets: [
         {
             id: "nvidia",
             label: "NVIDIA NIM",
             icon: "bolt",
-            defaultModel: "meta/llama-3.3-70b-instruct",
-            badge: keyStatus.nvidia?.configured ? "Key saved" : "Mock UI",
-            isLive: false
+            defaultModel: nvidiaModel,
+            badge: keyStatus.nvidia?.configured ? "Ready" : "No Key",
+            isLive: Boolean(keyStatus.nvidia?.configured)
+        },
+        {
+            id: "ollama",
+            label: "Ollama (Local)",
+            icon: "terminal",
+            defaultModel: ollamaModel,
+            badge: ollamaOnline ? "Live" : "Offline",
+            isLive: ollamaOnline
         },
         {
             id: "openrouter",
             label: "OpenRouter",
-            icon: "hub",
-            defaultModel: "anthropic/claude-3.5-sonnet",
-            badge: keyStatus.openrouter?.configured ? "Key saved" : "Mock UI",
-            isLive: false
+            icon: "public",
+            defaultModel: openrouterModel,
+            badge: keyStatus.openrouter?.configured ? "Ready" : "No Key",
+            isLive: Boolean(keyStatus.openrouter?.configured)
         },
         {
             id: "gemini",
             label: "Google Gemini",
             icon: "auto_awesome",
-            defaultModel: "gemini-2.5-flash",
-            badge: keyStatus.gemini?.configured ? "Key saved" : "Mock UI",
-            isLive: false
-        },
-        {
-            id: "mock",
-            label: "Demo (Mock)",
-            icon: "science",
-            defaultModel: "ui-preview",
-            badge: "Instant",
-            isLive: true
+            defaultModel: geminiModel,
+            badge: keyStatus.gemini?.configured ? "Ready" : "No Key",
+            isLive: Boolean(keyStatus.gemini?.configured)
         }
     ]
 
@@ -108,15 +178,76 @@ Singleton {
             modelsProc.running = true;
     }
 
+    function fetchNvidiaCatalog(): void {
+        if (nvidiaListProc.running)
+            return;
+        fetchingNvidiaModels = true;
+        nvidiaListProc.running = true;
+    }
+
+    function saveConfig(): void {
+        if (saveConfigProc.running)
+            return;
+        saveConfigProc.pendingPayload = JSON.stringify({
+            provider: provider,
+            nvidiaModel: nvidiaModel,
+            openrouterModel: openrouterModel,
+            geminiModel: geminiModel,
+            ollamaModel: ollamaModel,
+            visionModel: visionModel,
+            imageGenModel: imageGenModel,
+            customNvidiaModels: customNvidiaModels,
+            customImageGenModels: customImageGenModels,
+            agentMode: agentMode,
+            safetyMode: safetyMode,
+            enableThinking: enableThinking,
+            showToolTrace: showToolTrace
+        });
+        saveConfigProc.running = true;
+    }
+
     function selectProvider(providerId: string, modelOverride = ""): void {
         provider = providerId;
         if (modelOverride) {
-            model = modelOverride;
+            setModelForProvider(providerId, modelOverride);
             return;
         }
-        const preset = providerPresets.find(p => p.id === providerId);
-        if (preset)
-            model = preset.defaultModel;
+        saveConfig();
+    }
+
+    function setModelForProvider(providerId: string, modelName: string): void {
+        const clean = (modelName ?? "").trim();
+        if (!clean)
+            return;
+        if (providerId === "nvidia") {
+            nvidiaModel = clean;
+            if (!customNvidiaModels.includes(clean))
+                customNvidiaModels = [clean, ...customNvidiaModels];
+        } else if (providerId === "openrouter") {
+            openrouterModel = clean;
+        } else if (providerId === "gemini") {
+            geminiModel = clean;
+        } else if (providerId === "ollama") {
+            ollamaModel = clean;
+        }
+        saveConfig();
+    }
+
+    function removeCustomNvidiaModel(modelName: string): void {
+        customNvidiaModels = customNvidiaModels.filter(m => m !== modelName);
+        if (nvidiaModel === modelName)
+            nvidiaModel = customNvidiaModels.length > 0 ? customNvidiaModels[0] : "nvidia/nemotron-3.5-super-vl-120b-a12b";
+        saveConfig();
+    }
+
+    function setImageGenModel(modelName: string): void {
+        const clean = (modelName ?? "").trim();
+        if (!clean)
+            return;
+        imageGenModel = clean;
+        if (!customImageGenModels.includes(clean))
+            customImageGenModels = [clean, ...customImageGenModels];
+        saveConfig();
     }
 
     function saveApiKey(providerId: string, keyValue: string): void {
@@ -137,21 +268,22 @@ Singleton {
     }
 
     function attachFromClipboard(): void {
-        if (clipboardProc.running)
-            return;
-        clipboardProc.running = true;
+        if (!clipboardProc.running)
+            clipboardProc.running = true;
     }
 
-    function attachSampleAsset(): void {
-        const next = [...attachments, {
-            id: `att-${Date.now()}-${Math.random()}`,
-            kind: "text",
-            name: "hyprland-context.conf",
-            path: "",
-            sizeLabel: "Sample",
-            preview: "monitor=eDP-1,preferred,auto,1"
-        }];
-        attachments = next;
+    function captureScreen(): void {
+        if (captureProc.running)
+            return;
+        captureProc.command = ["python3", "-u", scriptPath, "capture-screen"];
+        captureProc.running = true;
+    }
+
+    function captureArea(): void {
+        if (captureProc.running)
+            return;
+        captureProc.command = ["python3", "-u", scriptPath, "capture-area"];
+        captureProc.running = true;
     }
 
     function removeAttachment(attId: string): void {
@@ -166,33 +298,115 @@ Singleton {
         stop();
         messages = [];
         attachments = [];
+        historyIndex = -1;
+        draftPrompt = "";
         statusNotice = "";
+    }
+
+    function resetHistoryCursor(): void {
+        historyIndex = -1;
+    }
+
+    function recordPromptHistory(text: string): void {
+        const clean = (text ?? "").trim();
+        if (!clean)
+            return;
+        const next = promptHistory.length > 0 && promptHistory[promptHistory.length - 1] === clean
+            ? [...promptHistory]
+            : [...promptHistory, clean];
+        if (next.length > 100)
+            next.splice(0, next.length - 100);
+        promptHistory = next;
+        historyIndex = -1;
+        draftPrompt = "";
+        try {
+            historyFile.setText(JSON.stringify(promptHistory, null, 2));
+        } catch (e) {}
+    }
+
+    function navigateHistory(step: int, currentText: string): string {
+        if (promptHistory.length === 0)
+            return currentText;
+
+        if (step < 0) {
+            // Up: older prompt
+            if (historyIndex === -1) {
+                draftPrompt = currentText;
+                historyIndex = promptHistory.length - 1;
+            } else if (historyIndex > 0) {
+                historyIndex = historyIndex - 1;
+            }
+            return promptHistory[historyIndex] ?? currentText;
+        }
+
+        // Down: newer prompt or restore draft
+        if (historyIndex === -1)
+            return currentText;
+        if (historyIndex < promptHistory.length - 1) {
+            historyIndex = historyIndex + 1;
+            return promptHistory[historyIndex] ?? currentText;
+        }
+        historyIndex = -1;
+        return draftPrompt;
     }
 
     function copyText(text: string): void {
         if (!text)
             return;
         Quickshell.execDetached(["wl-copy", "--", text]);
-        Toaster.toast("Copied", "Message copied to clipboard", "content_copy", Toast.Success);
+        Toaster.toast("Copied", "Copied to clipboard", "content_copy", Toast.Success);
+    }
+
+    function openArtifact(path: string): void {
+        if (!path)
+            return;
+        Quickshell.execDetached(["xdg-open", path]);
+    }
+
+    function togglePanic(trigger: bool): void {
+        if (panicProc.running)
+            return;
+        panicProc.command = ["python3", "-u", scriptPath, "panic", trigger ? "trigger" : "clear"];
+        panicProc.running = true;
+    }
+
+    function clearAttachmentCache(): void {
+        Quickshell.execDetached(["sh", "-c", "rm -rf ~/.cache/caelestia/ai-attachments/*"]);
+        Toaster.toast("Cache Cleared", "AI attachment cache removed", "delete_sweep", Toast.Success);
     }
 
     function resolveToolCard(msgId: string, approved: bool): void {
+        let resumeState = null;
         const updated = messages.map(m => {
             if (m.id !== msgId || !m.toolCard)
                 return m;
+            resumeState = m.toolCard.resumeState || null;
             const copy = Object.assign({}, m);
+            copy.streaming = Boolean(resumeState);
             copy.toolCard = Object.assign({}, m.toolCard, {
                 status: approved ? "approved" : "denied"
             });
             return copy;
         });
         messages = updated;
-        Toaster.toast(approved ? "Automation Preview" : "Action Denied", approved ? "In Phase 2 this will execute the approved tool." : "Skipped proposed action.", approved ? "check_circle" : "block", Toast.Info);
+        if (!resumeState)
+            return;
+
+        if (streaming)
+            stop();
+        streaming = true;
+        resumeProc.pendingPayload = JSON.stringify({
+            approved: approved,
+            resumeState: resumeState
+        });
+        resumeProc.running = true;
     }
 
     function stop(): void {
         if (chatProc.running)
             chatProc.running = false;
+        if (resumeProc.running)
+            resumeProc.running = false;
         if (streaming) {
             streaming = false;
             finalizeStreamingMessage(false);
@@ -216,6 +430,75 @@ Singleton {
         streamUpdated();
     }
 
+    function handleStreamLine(line: string): void {
+        const trimmed = line.trim();
+        if (!trimmed)
+            return;
+        try {
+            const ev = JSON.parse(trimmed);
+            if (messages.length === 0)
+                return;
+            const lastIdx = messages.length - 1;
+            const last = messages[lastIdx];
+            if (!last || last.role !== "assistant")
+                return;
+
+            if (ev.type === "delta" && ev.text) {
+                const updated = Object.assign({}, last, {
+                    content: last.content + ev.text
+                });
+                const next = [...messages];
+                next[lastIdx] = updated;
+                messages = next;
+                streamUpdated();
+            } else if (ev.type === "tool_event" && ev.tool) {
+                const existing = [...(last.toolEvents || [])];
+                const idx = existing.findIndex(t => t.id === ev.tool.id);
+                if (idx >= 0)
+                    existing[idx] = ev.tool;
+                else
+                    existing.push(ev.tool);
+                const updated = Object.assign({}, last, {
+                    toolEvents: existing
+                });
+                const next = [...messages];
+                next[lastIdx] = updated;
+                messages = next;
+                streamUpdated();
+            } else if (ev.type === "artifact" && ev.artifact) {
+                const arts = [...(last.artifacts || []), ev.artifact];
+                const updated = Object.assign({}, last, {
+                    artifacts: arts
+                });
+                const next = [...messages];
+                next[lastIdx] = updated;
+                messages = next;
+                streamUpdated();
+            } else if (ev.type === "tool_confirm" && ev.tool) {
+                const card = Object.assign({}, ev.tool, {
+                    resumeState: ev.resumeState || null
+                });
+                const updated = Object.assign({}, last, {
+                    streaming: false,
+                    toolCard: card
+                });
+                const next = [...messages];
+                next[lastIdx] = updated;
+                messages = next;
+                streaming = false;
+                streamUpdated();
+            } else if (ev.type === "error") {
+                streaming = false;
+                finalizeStreamingMessage(true, ev.message || "Unknown error");
+            } else if (ev.type === "done") {
+                streaming = false;
+                finalizeStreamingMessage(false);
+            }
+        } catch (e) {
+            console.warn("AiChat stream parse error:", e, trimmed);
+        }
+    }
+
     function send(rawPrompt: string): void {
         const text = (rawPrompt ?? "").trim();
         if (!text && attachments.length === 0)
@@ -226,6 +509,12 @@ Singleton {
         const userAtts = [...attachments];
         attachments = [];
         statusNotice = "";
+        if (text)
+            recordPromptHistory(text);
+        else {
+            historyIndex = -1;
+            draftPrompt = "";
+        }
 
         const userMsg = {
             id: `u-${Date.now()}`,
@@ -236,7 +525,9 @@ Singleton {
             model: model,
             streaming: false,
             error: "",
-            toolCard: null
+            toolEvents: [],
+            toolCard: null,
+            artifacts: []
         };
 
         const assistantMsg = {
@@ -248,7 +539,9 @@ Singleton {
             model: model,
             streaming: true,
             error: "",
-            toolCard: null
+            toolEvents: [],
+            toolCard: null,
+            artifacts: []
         };
 
         const nextHistory = [...messages, userMsg, assistantMsg];
@@ -262,18 +555,33 @@ Singleton {
             attachments: m.attachments || []
         }));
 
-        const payload = JSON.stringify({
+        chatProc.pendingPayload = JSON.stringify({
             provider: provider,
             model: model,
+            imageGenModel: imageGenModel,
             agentMode: agentMode,
+            safetyMode: safetyMode,
+            enableThinking: enableThinking,
             messages: apiMessages
         });
-
-        chatProc.pendingPayload = payload;
         chatProc.running = true;
     }
 
     Component.onCompleted: refreshModels()
+
+    FileView {
+        id: historyFile
+
+        path: `${Paths.state}/ai-prompt-history.json`
+        printErrors: false
+        onLoaded: {
+            try {
+                const parsed = JSON.parse(text());
+                if (Array.isArray(parsed))
+                    root.promptHistory = parsed.filter(x => typeof x === "string" && x.trim().length > 0).slice(-100);
+            } catch (e) {}
+        }
+    }
 
     Process {
         id: modelsProc
@@ -284,16 +592,90 @@ Singleton {
                 try {
                     const data = JSON.parse(text.trim() || "{}");
                     root.ollamaOnline = Boolean(data.ollamaOnline);
-                    if (Array.isArray(data.ollamaModels) && data.ollamaModels.length > 0) {
+                    if (Array.isArray(data.ollamaModels) && data.ollamaModels.length > 0)
                         root.ollamaModels = data.ollamaModels;
-                        if (root.provider === "ollama" && !data.ollamaModels.includes(root.model))
-                            root.model = data.ollamaModels[0];
-                    }
                     if (data.keys)
                         root.keyStatus = data.keys;
+                    if (data.capabilities)
+                        root.capabilities = data.capabilities;
+                    const cfg = data.config;
+                    if (cfg) {
+                        if (cfg.provider) {
+                            // If configured provider is nvidia without a key and ollama is online, fall back cleanly
+                            if (cfg.provider === "nvidia" && !data.keys?.nvidia?.configured && data.ollamaOnline)
+                                root.provider = "ollama";
+                            else
+                                root.provider = cfg.provider;
+                        }
+                        if (cfg.nvidiaModel)
+                            root.nvidiaModel = cfg.nvidiaModel;
+                        if (cfg.openrouterModel)
+                            root.openrouterModel = cfg.openrouterModel;
+                        if (cfg.geminiModel)
+                            root.geminiModel = cfg.geminiModel;
+                        if (cfg.ollamaModel)
+                            root.ollamaModel = cfg.ollamaModel;
+                        if (cfg.visionModel)
+                            root.visionModel = cfg.visionModel;
+                        if (cfg.imageGenModel)
+                            root.imageGenModel = cfg.imageGenModel;
+                        if (Array.isArray(cfg.customNvidiaModels) && cfg.customNvidiaModels.length > 0)
+                            root.customNvidiaModels = cfg.customNvidiaModels;
+                        if (Array.isArray(cfg.customImageGenModels) && cfg.customImageGenModels.length > 0)
+                            root.customImageGenModels = cfg.customImageGenModels;
+                        if (typeof cfg.agentMode === "boolean")
+                            root.agentMode = cfg.agentMode;
+                        if (cfg.safetyMode)
+                            root.safetyMode = cfg.safetyMode;
+                        if (typeof cfg.enableThinking === "boolean")
+                            root.enableThinking = cfg.enableThinking;
+                        if (typeof cfg.showToolTrace === "boolean")
+                            root.showToolTrace = cfg.showToolTrace;
+                    }
                 } catch (e) {
                     console.warn("AiChat models parse error:", e);
                 }
+            }
+        }
+    }
+
+    Process {
+        id: nvidiaListProc
+
+        command: ["python3", "-u", root.scriptPath, "list-nvidia-models"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                root.fetchingNvidiaModels = false;
+                try {
+                    const res = JSON.parse(text.trim() || "{}");
+                    if (res.ok && Array.isArray(res.models)) {
+                        root.nvidiaCatalogModels = res.models;
+                        Toaster.toast("NVIDIA NIM", `Loaded ${res.models.length} models`, "bolt", Toast.Success);
+                    } else if (res.error) {
+                        Toaster.toast("NVIDIA NIM", res.error, "error", Toast.Error);
+                    }
+                } catch (e) {
+                    console.warn("AiChat nvidia catalog parse error:", e);
+                }
+            }
+        }
+    }
+
+    Process {
+        id: saveConfigProc
+
+        property string pendingPayload: ""
+
+        stdinEnabled: true
+        command: ["python3", "-u", root.scriptPath, "save-config"]
+        onStarted: write(`${pendingPayload}\n`)
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const res = JSON.parse(text.trim() || "{}");
+                    if (!res.ok && res.error)
+                        console.warn("AiChat config save error:", res.error);
+                } catch (e) {}
             }
         }
     }
@@ -319,6 +701,25 @@ Singleton {
                 } catch (e) {
                     console.warn("AiChat key save parse error:", e);
                 }
+            }
+        }
+    }
+
+    Process {
+        id: panicProc
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const res = JSON.parse(text.trim() || "{}");
+                    if (res.ok) {
+                        const updated = Object.assign({}, root.capabilities, {
+                            panicActive: Boolean(res.panicActive)
+                        });
+                        root.capabilities = updated;
+                        Toaster.toast(res.panicActive ? "Panic Activated" : "Panic Cleared", res.panicActive ? "All AI automation actions halted." : "AI automation resumed.", res.panicActive ? "emergency" : "check_circle", res.panicActive ? Toast.Warning : Toast.Success);
+                    }
+                } catch (e) {}
             }
         }
     }
@@ -378,6 +779,31 @@ Singleton {
     }
 
     Process {
+        id: captureProc
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const res = JSON.parse(text.trim() || "{}");
+                    if (res.ok) {
+                        root.attachments = [...root.attachments, {
+                            id: `att-${Date.now()}-${Math.random()}`,
+                            kind: res.kind || "image",
+                            name: res.name || "screenshot.png",
+                            path: res.path || "",
+                            sizeLabel: res.sizeLabel || "",
+                            preview: res.preview || ""
+                        }];
+                        root.statusNotice = "";
+                    } else if (res.error) {
+                        root.statusNotice = res.error;
+                    }
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
         id: chatProc
 
         property string pendingPayload: ""
@@ -392,46 +818,26 @@ Singleton {
             }
         }
         stdout: SplitParser {
-            onRead: line => {
-                const trimmed = line.trim();
-                if (!trimmed)
-                    return;
-                try {
-                    const ev = JSON.parse(trimmed);
-                    if (root.messages.length === 0)
-                        return;
-                    const lastIdx = root.messages.length - 1;
-                    const last = root.messages[lastIdx];
-                    if (!last || last.role !== "assistant")
-                        return;
+            onRead: line => root.handleStreamLine(line)
+        }
+    }
 
-                    if (ev.type === "delta" && ev.text) {
-                        const updated = Object.assign({}, last, {
-                            content: last.content + ev.text
-                        });
-                        const next = [...root.messages];
-                        next[lastIdx] = updated;
-                        root.messages = next;
-                        root.streamUpdated();
-                    } else if (ev.type === "tool_preview" && ev.tool) {
-                        const updated = Object.assign({}, last, {
-                            toolCard: ev.tool
-                        });
-                        const next = [...root.messages];
-                        next[lastIdx] = updated;
-                        root.messages = next;
-                        root.streamUpdated();
-                    } else if (ev.type === "error") {
-                        root.streaming = false;
-                        root.finalizeStreamingMessage(true, ev.message || "Unknown error");
-                    } else if (ev.type === "done") {
-                        root.streaming = false;
-                        root.finalizeStreamingMessage(false);
-                    }
-                } catch (e) {
-                    console.warn("AiChat stream parse error:", e, trimmed);
-                }
+    Process {
+        id: resumeProc
+
+        property string pendingPayload: ""
+
+        stdinEnabled: true
+        command: ["python3", "-u", root.scriptPath, "resume"]
+        onStarted: write(`${pendingPayload}\n`)
+        onExited: {
+            if (root.streaming) {
+                root.streaming = false;
+                root.finalizeStreamingMessage(false);
             }
+        }
+        stdout: SplitParser {
+            onRead: line => root.handleStreamLine(line)
         }
     }
 }

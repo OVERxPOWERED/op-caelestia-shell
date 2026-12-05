@@ -59,29 +59,52 @@ Item {
             name: "ai"
 
             PropertyChanges {
-                root.implicitWidth: Math.max(root.Tokens.sizes.launcher.itemWidth * 1.2, 720)
-                root.implicitHeight: Math.min(root.maxHeight, 520)
+                root.implicitWidth: root.Tokens.sizes.launcher.itemWidth
+                root.implicitHeight: Math.min(root.maxHeight, (root.Tokens.sizes.launcher.itemHeight + root.Tokens.spacing.small) * (root.Config.launcher?.maxShown ?? 7) - root.Tokens.spacing.small)
                 aiChat.active: true
+            }
+
+            AnchorChanges {
+                anchors.left: root.parent.left
+                anchors.right: root.parent.right
             }
         }
     ]
 
     Behavior on animState {
         SequentialAnimation {
-            Anim {
-                target: root
-                property: "opacity"
-                from: 1
-                to: 0
-                type: Anim.DefaultEffects
+            ParallelAnimation {
+                Anim {
+                    target: root
+                    property: "opacity"
+                    from: 1
+                    to: 0
+                    type: Anim.FastEffects
+                }
+                Anim {
+                    target: root
+                    property: "scale"
+                    from: 1
+                    to: 0.985
+                    type: Anim.FastEffects
+                }
             }
             PropertyAction {}
-            Anim {
-                target: root
-                property: "opacity"
-                from: 0
-                to: 1
-                type: Anim.DefaultEffects
+            ParallelAnimation {
+                Anim {
+                    target: root
+                    property: "opacity"
+                    from: 0
+                    to: 1
+                    type: Anim.FastEffects
+                }
+                Anim {
+                    target: root
+                    property: "scale"
+                    from: 0.985
+                    to: 1
+                    type: Anim.FastSpatial
+                }
             }
         }
     }
@@ -132,7 +155,7 @@ Item {
             objectName: "launcherAiChat"
 
             screenState: root.screenState
-            search: root.search
+            composer: root.content.aiComposer
         }
     }
 

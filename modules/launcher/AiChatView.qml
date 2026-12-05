@@ -21,9 +21,10 @@ Item {
 
     property bool showModelPicker: false
     property bool showKeysDrawer: false
+    property bool showHistoryDrawer: false
     property string pickerMode: "chat" // "chat" | "image"
 
-    readonly property bool anyOverlayOpen: showModelPicker || showKeysDrawer
+    readonly property bool anyOverlayOpen: showModelPicker || showKeysDrawer || showHistoryDrawer
     property real backdropBlurAmount: anyOverlayOpen ? 0.55 : 0.0
 
     readonly property var starterPrompts: [
@@ -58,9 +59,10 @@ Item {
     ]
 
     function closePopovers(): bool {
-        if (showModelPicker || showKeysDrawer) {
+        if (showModelPicker || showKeysDrawer || showHistoryDrawer) {
             showModelPicker = false;
             showKeysDrawer = false;
+            showHistoryDrawer = false;
             return true;
         }
         return false;
@@ -322,15 +324,36 @@ Item {
                         }
                     }
 
-                    // Open Nexus AI & Automation settings
-                    IconButton {
-                        icon: "tune"
-                        type: IconButton.Text
-                        font: Tokens.font.icon.small
-                        onClicked: root.openNexusAiSettings()
+                    // Reserved layout slot for the morphing Chat History Button
+                    Item {
+                        id: historyBtnSlot
+
+                        implicitWidth: historySlotMeasurer.implicitWidth
+                        implicitHeight: historySlotMeasurer.implicitHeight
+
+                        IconButton {
+                            id: historySlotMeasurer
+
+                            visible: false
+                            icon: "history"
+                            type: IconButton.Tonal
+                            font: Tokens.font.icon.small
+                        }
                     }
 
-                    // Clear / New Chat button
+                    // Start a brand-new chat thread (preserving existing chat in history)
+                    IconButton {
+                        icon: "edit_square"
+                        type: IconButton.Text
+                        font: Tokens.font.icon.small
+                        onClicked: {
+                            root.closePopovers();
+                            AiChat.newChat();
+                            root.composer.forceActiveFocus();
+                        }
+                    }
+
+                    // Clear active chat messages
                     IconButton {
                         icon: "delete_sweep"
                         type: IconButton.Text
@@ -344,6 +367,14 @@ Item {
                                 type: Anim.FastEffects
                             }
                         }
+                    }
+
+                    // Open Nexus AI & Automation settings
+                    IconButton {
+                        icon: "tune"
+                        type: IconButton.Text
+                        font: Tokens.font.icon.small
+                        onClicked: root.openNexusAiSettings()
                     }
                 }
             }
@@ -768,43 +799,126 @@ Item {
                                         id: artCard
 
                                         required property var modelData
+                                        readonly property bool isImage: modelData.kind === "image" && Boolean(modelData.path)
 
                                         Layout.fillWidth: true
-                                        implicitHeight: artRow.implicitHeight + Tokens.padding.small * 2
+                                        implicitHeight: artCard.isImage ? imgArtCol.implicitHeight + Tokens.padding.small * 2 : artRow.implicitHeight + Tokens.padding.small * 2
                                         radius: Tokens.rounding.medium
                                         color: artHover.hovered ? Colours.tPalette.m3surfaceContainer : Colours.tPalette.m3surfaceContainerHighest
                                         border.width: 1
-                                        border.color: Colours.palette.m3primary
+                                        border.color: artHover.hovered ? Colours.palette.m3primary : Colours.tPalette.m3outlineVariant
 
                                         HoverHandler {
                                             id: artHover
                                         }
 
+                                        // Large showcase image card
+                                        ColumnLayout {
+                                            id: imgArtCol
+
+                                            visible: artCard.isImage
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.top: parent.top
+                                            anchors.margins: Tokens.padding.small
+                                            spacing: Tokens.spacing.extraSmall
+
+                                            StyledClippingRect {
+                                                id: imgShowcaseFrame
+
+                                                Layout.fillWidth: true
+                                                implicitHeight: {
+                                                    if (imgPreview.implicitWidth > 0 && imgPreview.implicitHeight > 0 && width > 0)
+                                                        return Math.max(180, Math.min(280, Math.round(width * (imgPreview.implicitHeight / imgPreview.implicitWidth))));
+                                                    return 240;
+                                                }
+                                                radius: Tokens.rounding.medium
+                                                color: Colours.tPalette.m3surfaceContainerLowest
+
+                                                Image {
+                                                    id: imgPreview
+
+                                                    anchors.fill: parent
+                                                    source: artCard.isImage ? `file://${artCard.modelData.path}` : ""
+                                                    fillMode: Image.PreserveAspectFit
+                                                    asynchronous: true
+                                                    smooth: true
+                                                    mipmap: true
+                                                    opacity: status === Image.Ready ? 1 : 0
+
+                                                    Behavior on opacity {
+                                                        Anim {
+                                                            type: Anim.FastEffects
+                                                        }
+                                                    }
+                                                }
+
+                                                LoadingIndicator {
+                                                    anchors.centerIn: parent
+                                                    visible: artCard.isImage && imgPreview.status === Image.Loading
+                                                    animated: visible
+                                                }
+
+                                                StateLayer {
+                                                    radius: parent.radius
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: AiChat.openArtifact(artCard.modelData.path)
+                                                }
+                                            }
+
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                Layout.leftMargin: 4
+                                                Layout.rightMargin: 2
+                                                spacing: Tokens.spacing.small
+
+                                                MaterialIcon {
+                                                    text: "image"
+                                                    fontStyle: Tokens.font.icon.small
+                                                    color: Colours.palette.m3primary
+                                                }
+
+                                                StyledText {
+                                                    Layout.fillWidth: true
+                                                    text: artCard.modelData.name || "image"
+                                                    font: Tokens.font.label.builders.medium.weight(Font.Medium).build()
+                                                    color: Colours.palette.m3onSurface
+                                                    elide: Text.ElideMiddle
+                                                }
+
+                                                StyledText {
+                                                    visible: Boolean(artCard.modelData.sizeLabel)
+                                                    text: artCard.modelData.sizeLabel || ""
+                                                    font: Tokens.font.label.small
+                                                    color: Colours.palette.m3onSurfaceVariant
+                                                }
+
+                                                IconButton {
+                                                    icon: "open_in_new"
+                                                    type: IconButton.Tonal
+                                                    font: Tokens.font.icon.small
+                                                    onClicked: AiChat.openArtifact(artCard.modelData.path)
+                                                }
+
+                                                IconButton {
+                                                    icon: "content_copy"
+                                                    type: IconButton.Text
+                                                    font: Tokens.font.icon.small
+                                                    onClicked: AiChat.copyText(artCard.modelData.path)
+                                                }
+                                            }
+                                        }
+
+                                        // Compact document card
                                         RowLayout {
                                             id: artRow
 
+                                            visible: !artCard.isImage
                                             anchors.fill: parent
                                             anchors.margins: Tokens.padding.small
                                             spacing: Tokens.spacing.small
 
-                                            StyledClippingRect {
-                                                visible: artCard.modelData.kind === "image" && Boolean(artCard.modelData.path)
-                                                Layout.preferredWidth: 44
-                                                Layout.preferredHeight: 44
-                                                radius: Tokens.rounding.small
-                                                color: "transparent"
-
-                                                Image {
-                                                    anchors.fill: parent
-                                                    source: artCard.modelData.path ? `file://${artCard.modelData.path}` : ""
-                                                    fillMode: Image.PreserveAspectCrop
-                                                    sourceSize.width: 88
-                                                    sourceSize.height: 88
-                                                }
-                                            }
-
                                             MaterialIcon {
-                                                visible: artCard.modelData.kind !== "image"
                                                 text: artCard.modelData.format === "pdf" ? "picture_as_pdf" : "description"
                                                 fontStyle: Tokens.font.icon.medium
                                                 color: Colours.palette.m3primary
@@ -1272,7 +1386,7 @@ Item {
         radius: root.showModelPicker ? Tokens.rounding.large : closedH / 2
         color: "transparent"
         visible: opacity > 0.01
-        opacity: root.showKeysDrawer ? 0 : 1
+        opacity: (root.showKeysDrawer || root.showHistoryDrawer) ? 0 : 1
         scale: !root.showModelPicker && pillHover.hovered ? 1.015 : 1
 
         // Frosted blur of underlying chat when expanded
@@ -1325,6 +1439,7 @@ Item {
                 color: Colours.palette.m3onSurface
                 onClicked: {
                     root.showKeysDrawer = false;
+                    root.showHistoryDrawer = false;
                     root.pickerMode = "chat";
                     root.showModelPicker = true;
                     customModelField.text = AiChat.model;
@@ -1605,7 +1720,7 @@ Item {
 
                         Layout.fillWidth: true
                         text: root.pickerMode === "image" ? AiChat.imageGenModel : AiChat.model
-                        placeholderText: root.pickerMode === "image" ? Tr.tr("NVIDIA GenAI image model ID…") : Tr.tr("Enter model ID…")
+                        placeholderText: root.pickerMode === "image" ? Tr.tr("Cloudflare @cf/... or NVIDIA model ID…") : Tr.tr("Enter model ID…")
                         onAccepted: modelMorphCard.applyCustomInput()
                     }
 
@@ -1738,7 +1853,7 @@ Item {
                         Layout.fillWidth: true
                         Layout.leftMargin: 4
                         Layout.bottomMargin: 2
-                        text: Tr.tr("Companion NVIDIA GenAI model paired with your Chat/Agent model")
+                        text: Tr.tr("Companion image model · 10k free Neurons/day on Cloudflare")
                         font: Tokens.font.label.small
                         color: Colours.palette.m3onSurfaceVariant
                         elide: Text.ElideRight
@@ -1962,7 +2077,7 @@ Item {
         radius: root.showKeysDrawer ? Tokens.rounding.large : closedH / 2
         color: "transparent"
         visible: opacity > 0.01
-        opacity: root.showModelPicker ? 0 : 1
+        opacity: (root.showModelPicker || root.showHistoryDrawer) ? 0 : 1
         scale: !root.showKeysDrawer && keyBtnHover.hovered ? 1.06 : 1
 
         // Frosted blur of underlying chat when expanded
@@ -2014,6 +2129,7 @@ Item {
                 color: Colours.palette.m3onSecondaryContainer
                 onClicked: {
                     root.showModelPicker = false;
+                    root.showHistoryDrawer = false;
                     root.showKeysDrawer = true;
                 }
             }
@@ -2122,6 +2238,440 @@ Item {
                 configured: AiChat.keyStatus.gemini?.configured ?? false
                 hint: AiChat.keyStatus.gemini?.hint ?? ""
             }
+
+            KeyRow {
+                label: "CF Account"
+                providerId: "cloudflare_account"
+                placeholder: "32-char Account ID"
+                inputEchoMode: TextInput.Normal
+                configured: AiChat.keyStatus.cloudflare_account?.configured ?? false
+                hint: AiChat.keyStatus.cloudflare_account?.hint ?? ""
+            }
+
+            KeyRow {
+                label: "CF AI Token"
+                providerId: "cloudflare"
+                placeholder: "Workers AI Token"
+                configured: AiChat.keyStatus.cloudflare?.configured ?? false
+                hint: AiChat.keyStatus.cloudflare?.hint ?? ""
+            }
+        }
+
+        Behavior on x {
+            Anim {
+                type: Anim.DefaultSpatial
+            }
+        }
+
+        Behavior on y {
+            Anim {
+                type: Anim.DefaultSpatial
+            }
+        }
+
+        Behavior on width {
+            Anim {
+                type: Anim.DefaultSpatial
+            }
+        }
+
+        Behavior on height {
+            Anim {
+                type: Anim.DefaultSpatial
+            }
+        }
+
+        Behavior on radius {
+            Anim {
+                type: Anim.DefaultSpatial
+            }
+        }
+
+        Behavior on opacity {
+            Anim {
+                type: Anim.FastEffects
+            }
+        }
+
+        Behavior on scale {
+            Anim {
+                type: Anim.FastSpatial
+            }
+        }
+    }
+
+    // =========================================================================
+    // MORPHING CARD 3: History Button <-> Frosted Chat History Drawer
+    // =========================================================================
+    StyledClippingRect {
+        id: historyMorphCard
+
+        readonly property real closedX: headerBar.x + headerRow.x + historyBtnSlot.x
+        readonly property real closedY: headerBar.y + headerRow.y + historyBtnSlot.y
+        readonly property real closedW: historyBtnSlot.width
+        readonly property real closedH: historyBtnSlot.height
+        readonly property real openW: Math.min(root.width - 16, 404)
+        readonly property real openX: Math.max(8, Math.min(closedX + closedW - openW, root.width - openW - 8))
+        readonly property real openH: Math.min(root.height - closedY - 8, historyHeaderRow.implicitHeight + Math.min(240, Math.max(68, historyListCol.implicitHeight)) + (Tokens.padding.small + 2) * 2 + 8)
+
+        z: root.showHistoryDrawer ? 26 : 22
+        x: root.showHistoryDrawer ? openX : closedX
+        y: closedY
+        width: root.showHistoryDrawer ? openW : closedW
+        height: root.showHistoryDrawer ? openH : closedH
+        radius: root.showHistoryDrawer ? Tokens.rounding.large : closedH / 2
+        color: "transparent"
+        visible: opacity > 0.01
+        opacity: (root.showModelPicker || root.showKeysDrawer) ? 0 : 1
+        scale: !root.showHistoryDrawer && historyBtnHover.hovered ? 1.06 : 1
+
+        MultiEffect {
+            anchors.fill: parent
+            autoPaddingEnabled: false
+            blurEnabled: true
+            blur: 1.0
+            blurMax: 64
+            blurMultiplier: 1.2
+            visible: !GameMode.enabled && (root.showHistoryDrawer || historyMorphCard.width > historyMorphCard.closedW + 4)
+
+            source: ShaderEffectSource {
+                sourceItem: chatBackdropLayer
+                sourceRect: Qt.rect(historyMorphCard.x, historyMorphCard.y, historyMorphCard.width, historyMorphCard.height)
+            }
+        }
+
+        StyledRect {
+            anchors.fill: parent
+            radius: historyMorphCard.radius
+            color: root.showHistoryDrawer ? Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.90) : "transparent"
+            border.width: root.showHistoryDrawer ? 1 : 0
+            border.color: Colours.tPalette.m3outlineVariant
+
+            GlassRim {
+                z: 4
+                radius: parent.radius
+                visible: root.showHistoryDrawer
+            }
+
+            Behavior on color {
+                CAnim {}
+            }
+        }
+
+        // Closed History Button Face
+        Item {
+            anchors.fill: parent
+            visible: opacity > 0.01
+            opacity: root.showHistoryDrawer ? 0 : 1
+
+            HoverHandler {
+                id: historyBtnHover
+            }
+
+            StateLayer {
+                radius: historyMorphCard.radius
+                color: Colours.palette.m3onSurface
+                onClicked: {
+                    root.showModelPicker = false;
+                    root.showKeysDrawer = false;
+                    root.showHistoryDrawer = true;
+                }
+            }
+
+            MaterialIcon {
+                anchors.centerIn: parent
+                text: "history"
+                fontStyle: Tokens.font.icon.small
+                color: Colours.palette.m3onSurface
+            }
+
+            Behavior on opacity {
+                Anim {
+                    type: Anim.FastEffects
+                }
+            }
+        }
+
+        // Expanded Chat History Face
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: Tokens.padding.small + 2
+            spacing: 6
+            visible: opacity > 0.01
+            opacity: root.showHistoryDrawer ? 1 : 0
+
+            Behavior on opacity {
+                Anim {
+                    type: Anim.DefaultEffects
+                }
+            }
+
+            RowLayout {
+                id: historyHeaderRow
+
+                Layout.fillWidth: true
+                spacing: 6
+
+                StyledRect {
+                    implicitWidth: 24
+                    implicitHeight: 24
+                    radius: 7
+                    color: Qt.alpha(Colours.palette.m3primary, 0.14)
+
+                    MaterialIcon {
+                        anchors.centerIn: parent
+                        text: "history"
+                        fontStyle: Tokens.font.icon.small
+                        color: Colours.palette.m3primary
+                    }
+                }
+
+                StyledText {
+                    text: Tr.tr("Chat History")
+                    font: Tokens.font.label.builders.medium.weight(Font.DemiBold).build()
+                    color: Colours.palette.m3onSurface
+                }
+
+                StyledRect {
+                    implicitWidth: countTxt.implicitWidth + 12
+                    implicitHeight: 18
+                    radius: Tokens.rounding.full
+                    color: Colours.tPalette.m3surfaceContainer
+
+                    StyledText {
+                        id: countTxt
+
+                        anchors.centerIn: parent
+                        text: `${AiChat.chats.length}`
+                        font: Tokens.font.label.small
+                        color: Colours.palette.m3onSurfaceVariant
+                    }
+                }
+
+                Item {
+                    Layout.fillWidth: true
+                }
+
+                StyledRect {
+                    implicitWidth: newChatPillRow.implicitWidth + 14
+                    implicitHeight: 26
+                    radius: Tokens.rounding.full
+                    color: Colours.palette.m3primaryContainer
+
+                    StateLayer {
+                        radius: parent.radius
+                        onClicked: {
+                            AiChat.newChat();
+                            root.showHistoryDrawer = false;
+                            root.composer.forceActiveFocus();
+                        }
+                    }
+
+                    RowLayout {
+                        id: newChatPillRow
+
+                        anchors.centerIn: parent
+                        spacing: 4
+
+                        MaterialIcon {
+                            text: "add"
+                            fontStyle: Tokens.font.icon.small
+                            color: Colours.palette.m3onPrimaryContainer
+                        }
+
+                        StyledText {
+                            text: Tr.tr("New")
+                            font: Tokens.font.label.small
+                            color: Colours.palette.m3onPrimaryContainer
+                        }
+                    }
+                }
+
+                StyledRect {
+                    visible: AiChat.chats.length > 0
+                    implicitWidth: clearAllTxt.implicitWidth + 14
+                    implicitHeight: 26
+                    radius: Tokens.rounding.full
+                    color: Qt.alpha(Colours.palette.m3error, 0.14)
+
+                    StateLayer {
+                        radius: parent.radius
+                        onClicked: AiChat.deleteAllChats()
+                    }
+
+                    StyledText {
+                        id: clearAllTxt
+
+                        anchors.centerIn: parent
+                        text: Tr.tr("Delete All")
+                        font: Tokens.font.label.small
+                        color: Colours.palette.m3error
+                    }
+                }
+
+                StyledRect {
+                    implicitWidth: 26
+                    implicitHeight: 26
+                    radius: 13
+                    color: "transparent"
+
+                    StateLayer {
+                        radius: parent.radius
+                        onClicked: {
+                            root.showHistoryDrawer = false;
+                            root.composer.forceActiveFocus();
+                        }
+                    }
+
+                    MaterialIcon {
+                        anchors.centerIn: parent
+                        text: "close"
+                        fontStyle: Tokens.font.icon.small
+                        color: Colours.palette.m3onSurfaceVariant
+                    }
+                }
+            }
+
+            VerticalFadeFlickable {
+                id: historyFlick
+
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                contentHeight: historyListCol.implicitHeight
+                clip: true
+
+                ColumnLayout {
+                    id: historyListCol
+
+                    width: historyFlick.width
+                    spacing: 4
+
+                    StyledText {
+                        visible: AiChat.chats.length === 0
+                        Layout.fillWidth: true
+                        Layout.topMargin: 16
+                        Layout.bottomMargin: 16
+                        horizontalAlignment: Text.AlignHCenter
+                        text: Tr.tr("No saved chats yet. Start a conversation!")
+                        font: Tokens.font.label.small
+                        color: Colours.palette.m3onSurfaceVariant
+                    }
+
+                    Repeater {
+                        model: AiChat.chats
+
+                        StyledRect {
+                            id: chatHistRow
+
+                            required property var modelData
+                            readonly property bool active: AiChat.activeChatId === modelData.id
+                            readonly property int msgCount: Array.isArray(modelData.messages) ? modelData.messages.length : 0
+
+                            Layout.fillWidth: true
+                            implicitHeight: 44
+                            radius: Tokens.rounding.medium
+                            color: active ? Colours.palette.m3primaryContainer : Colours.tPalette.m3surfaceContainer
+
+                            StateLayer {
+                                radius: parent.radius
+                                color: chatHistRow.active ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurface
+                                onClicked: {
+                                    AiChat.loadChat(chatHistRow.modelData.id);
+                                    root.showHistoryDrawer = false;
+                                    root.composer.forceActiveFocus();
+                                }
+                            }
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 8
+                                anchors.rightMargin: 6
+                                spacing: 8
+
+                                StyledRect {
+                                    Layout.preferredWidth: 24
+                                    Layout.preferredHeight: 24
+                                    radius: 7
+                                    color: chatHistRow.active ? Qt.alpha(Colours.palette.m3onPrimaryContainer, 0.14) : Colours.tPalette.m3surfaceContainerHigh
+
+                                    MaterialIcon {
+                                        anchors.centerIn: parent
+                                        text: chatHistRow.active ? "chat_bubble" : "forum"
+                                        fontStyle: Tokens.font.icon.small
+                                        fill: chatHistRow.active ? 1 : 0
+                                        color: chatHistRow.active ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3primary
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: -1
+
+                                    StyledText {
+                                        Layout.fillWidth: true
+                                        text: chatHistRow.modelData.title || Tr.tr("New chat")
+                                        font: Tokens.font.label.builders.medium.weight(Font.Medium).build()
+                                        color: chatHistRow.active ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurface
+                                        elide: Text.ElideRight
+                                    }
+
+                                    StyledText {
+                                        Layout.fillWidth: true
+                                        text: `${chatHistRow.msgCount} msgs · ${AiChat.formatChatTime(chatHistRow.modelData.updatedAt)}`
+                                        font: Tokens.font.label.small
+                                        color: chatHistRow.active ? Qt.alpha(Colours.palette.m3onPrimaryContainer, 0.78) : Colours.palette.m3onSurfaceVariant
+                                        elide: Text.ElideRight
+                                    }
+                                }
+
+                                StyledRect {
+                                    implicitWidth: 26
+                                    implicitHeight: 26
+                                    radius: 13
+                                    color: "transparent"
+                                    opacity: chatHistRow.msgCount > 0 ? 1 : 0.35
+
+                                    StateLayer {
+                                        radius: parent.radius
+                                        disabled: chatHistRow.msgCount === 0
+                                        onClicked: AiChat.clearChatHistory(chatHistRow.modelData.id)
+                                    }
+
+                                    MaterialIcon {
+                                        anchors.centerIn: parent
+                                        text: "cleaning_services"
+                                        fontStyle: Tokens.font.icon.small
+                                        color: chatHistRow.active ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurfaceVariant
+                                    }
+                                }
+
+                                StyledRect {
+                                    implicitWidth: 26
+                                    implicitHeight: 26
+                                    radius: 13
+                                    color: "transparent"
+
+                                    StateLayer {
+                                        radius: parent.radius
+                                        onClicked: AiChat.deleteChat(chatHistRow.modelData.id)
+                                    }
+
+                                    MaterialIcon {
+                                        anchors.centerIn: parent
+                                        text: "delete_outline"
+                                        fontStyle: Tokens.font.icon.small
+                                        color: chatHistRow.active ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3error
+                                    }
+                                }
+                            }
+
+                            Behavior on color {
+                                CAnim {}
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         Behavior on x {
@@ -2175,6 +2725,7 @@ Item {
         required property string placeholder
         required property bool configured
         required property string hint
+        property int inputEchoMode: TextInput.Password
 
         Layout.fillWidth: true
         spacing: 6
@@ -2191,7 +2742,7 @@ Item {
             id: keyInput
 
             Layout.fillWidth: true
-            echoMode: TextInput.Password
+            echoMode: keyRowRoot.inputEchoMode
             placeholderText: keyRowRoot.configured ? Tr.tr("Saved (%1)").arg(keyRowRoot.hint) : keyRowRoot.placeholder
             onAccepted: {
                 if (text.trim()) {

@@ -15,6 +15,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -573,8 +574,8 @@ def get_tool_definitions() -> list[dict[str, Any]]:
             "function": {
                 "name": "generate_image",
                 "description": (
-                    "Generate or edit an image using the configured companion image generation model (e.g. NVIDIA GenAI FLUX.1-dev / FLUX.1-schnell / FLUX.1-Kontext-dev), "
-                    "saving the PNG to ~/Documents/Caelestia-AI/. Always invoke this tool whenever the user asks to generate, draw, create, render, or edit an image."
+                    "Generate or edit an image using the configured companion image generation model (Cloudflare Workers AI @cf/... or NVIDIA GenAI), "
+                    "saving the image to ~/Documents/Caelestia-AI/. Always invoke this tool whenever the user asks to generate, draw, create, render, or edit an image."
                 ),
                 "parameters": {
                     "type": "object",
@@ -837,34 +838,160 @@ def _snap_flux_dim(val: int, default: int = 1024) -> int:
     return min(allowed, key=lambda x: abs(x - val))
 
 
-def _generate_image(args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
-    ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
-    prompt = str(args.get("prompt", "")).strip()
-    if not prompt:
-        return {"success": False, "error": "Image generation requires a non-empty prompt."}
+def _build_multipart_form(
+    fields: dict[str, str],
+    files: list[tuple[str, str, str, bytes]] | None = None,
+) -> tuple[bytes, str]:
+    boundary = f"----CaelestiaBoundary{uuid.uuid4().hex}"
+    chunks: list[bytes] = []
+    for k, v in fields.items():
+        chunks.append(f"--{boundary}\r\n".encode("ascii"))
+        chunks.append(f'Content-Disposition: form-data; name="{k}"\r\n\r\n'.encode("utf-8"))
+        chunks.append(f"{v}\r\n".encode("utf-8"))
+    for field_name, filename, content_type, data in files or []:
+        chunks.append(f"--{boundary}\r\n".encode("ascii"))
+        chunks.append(
+            f'Content-Disposition: form-data; name="{field_name}"; filename="{filename}"\r\n'
+            f"Content-Type: {content_type}\r\n\r\n".encode("utf-8")
+        )
+        chunks.append(data)
+        chunks.append(b"\r\n")
+    chunks.append(f"--{boundary}--\r\n".encode("ascii"))
+    return b"".join(chunks), f"multipart/form-data; boundary={boundary}"
 
-    raw_name = Path(str(args.get("filename", f"ai-image-{int(time.time())}.png"))).name
-    if not raw_name.lower().endswith(".png"):
-        raw_name = f"{Path(raw_name).stem}.png"
-    out_path = ARTIFACTS_DIR / raw_name
-    width = _snap_flux_dim(int(args.get("width", 1024) or 1024))
-    height = _snap_flux_dim(int(args.get("height", 1024) or 1024))
-    source_image = str(args.get("source_image", "") or "").strip()
 
-    nvidia_key = str((ctx.get("keys") or {}).get("nvidia", "")).strip()
-    image_model = str((ctx.get("config") or {}).get("imageGenModel") or "black-forest-labs/flux.1-dev").strip()
+def _write_detected_image(raw_img: bytes, out_path: Path) -> Path:
+    if raw_img.startswith(b"\xff\xd8\xff"):
+        target = out_path.with_suffix(".jpg")
+    elif raw_img.startswith(b"RIFF") and b"WEBP" in raw_img[:16]:
+        target = out_path.with_suffix(".webp")
+    else:
+        target = out_path.with_suffix(".png")
+    target.write_bytes(raw_img)
+    return target
 
+
+def _generate_image_cloudflare(
+    prompt: str,
+    image_model: str,
+    width: int,
+    height: int,
+    source_image: str,
+    out_path: Path,
+    cf_token: str,
+    cf_account: str,
+) -> dict[str, Any]:
+    if not cf_account or not cf_token:
+        missing = []
+        if not cf_account:
+            missing.append("CF Account ID")
+        if not cf_token:
+            missing.append("CF AI Token")
+        return {
+            "success": False,
+            "error": f"Cloudflare Workers AI requires {' and '.join(missing)}. Add them in Cloud API Keys.",
+        }
+
+    low = image_model.lower()
+    url = f"https://api.cloudflare.com/client/v4/accounts/{cf_account}/ai/run/{image_model}"
+    headers: dict[str, str] = {"Authorization": f"Bearer {cf_token}"}
+
+    if "flux-2" in low:
+        fields: dict[str, str] = {
+            "prompt": prompt,
+            "steps": "4" if "klein" in low else "25",
+            "width": str(width),
+            "height": str(height),
+        }
+        files: list[tuple[str, str, str, bytes]] = []
+        if source_image:
+            src_p = Path(source_image).expanduser()
+            if not src_p.is_file():
+                return {"success": False, "error": f"Source image not found: {source_image}"}
+            mime = "image/jpeg" if src_p.suffix.lower() in {".jpg", ".jpeg"} else "image/png"
+            files.append(("input_image_0", src_p.name, mime, src_p.read_bytes()))
+        data_bytes, ctype = _build_multipart_form(fields, files)
+        headers["Content-Type"] = ctype
+    else:
+        if "flux-1-schnell" in low:
+            # CF flux-1-schnell schema strictly allows prompt + steps (1..8), no width/height
+            body: dict[str, Any] = {"prompt": prompt, "steps": 4}
+        elif "lucid-origin" in low:
+            body = {"prompt": prompt, "guidance": 4.5, "width": width, "height": height, "num_steps": 25}
+        elif "lightning" in low:
+            body = {"prompt": prompt, "width": width, "height": height, "num_steps": 4}
+        else:
+            body = {"prompt": prompt, "width": width, "height": height, "num_steps": 20}
+        data_bytes = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+
+    req = urllib.request.Request(url, data=data_bytes, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=90) as resp:
+            ctype = str(resp.headers.get("Content-Type", "")).lower()
+            raw = resp.read()
+    except urllib.error.HTTPError as exc:
+        err_raw = exc.read().decode("utf-8", errors="replace").strip()
+        msg = err_raw[:300]
+        try:
+            err_json = json.loads(err_raw)
+            errs = err_json.get("errors") or []
+            if errs and isinstance(errs, list):
+                msg = "; ".join(f"{e.get('code', '')}: {e.get('message', e)}".strip(": ") for e in errs)
+        except Exception:
+            pass
+        return {"success": False, "error": f"Cloudflare Workers AI ({image_model}) HTTP {exc.code}: {msg or exc.reason}"}
+    except Exception as exc:
+        return {"success": False, "error": f"Cloudflare Workers AI ({image_model}) failed: {exc}"}
+
+    if ctype.startswith("image/") or raw.startswith((b"\x89PNG", b"\xff\xd8\xff", b"RIFF")):
+        saved = _write_detected_image(raw, out_path)
+    else:
+        try:
+            payload = json.loads(raw.decode("utf-8", errors="replace"))
+        except Exception as exc:
+            return {"success": False, "error": f"Cloudflare Workers AI returned unexpected response ({ctype}): {exc}"}
+        if payload.get("success") is False:
+            errs = payload.get("errors") or ["Unknown Cloudflare API error"]
+            return {"success": False, "error": f"Cloudflare Workers AI ({image_model}): {errs}"}
+        res_obj = payload.get("result") if isinstance(payload.get("result"), dict) else {}
+        b64 = (res_obj.get("image") if res_obj else "") or payload.get("image") or ""
+        if not b64:
+            return {"success": False, "error": f"Cloudflare Workers AI ({image_model}) returned no image payload (keys: {list(payload.keys())})."}
+        saved = _write_detected_image(base64.b64decode(b64), out_path)
+
+    return {
+        "success": True,
+        "message": f"Generated image via Cloudflare Workers AI ({image_model}): {saved}",
+        "artifact": {
+            "kind": "image",
+            "name": saved.name,
+            "path": str(saved),
+            "sizeLabel": f"{max(1, saved.stat().st_size // 1024)} KB",
+        },
+    }
+
+
+def _generate_image_nvidia(
+    prompt: str,
+    image_model: str,
+    width: int,
+    height: int,
+    source_image: str,
+    out_path: Path,
+    nvidia_key: str,
+) -> dict[str, Any]:
     if not nvidia_key:
         return {
             "success": False,
-            "error": "No NVIDIA API key configured for companion image generation. Add your NVIDIA key in Cloud API Keys.",
+            "error": "No NVIDIA API key configured for NVIDIA GenAI image generation. Add it in Cloud API Keys or switch to Cloudflare (@cf/...).",
         }
 
     if "kontext" in image_model.lower():
         if not source_image:
             return {
                 "success": False,
-                "error": f"{image_model} is an image-editing model and requires source_image. Switch Image Gen model to black-forest-labs/flux.1-dev or flux.1-schnell for text-to-image, or pass source_image.",
+                "error": f"{image_model} is an image-editing model and requires source_image. Switch Image Gen model to a text-to-image model or pass source_image.",
             }
         src_p = Path(source_image).expanduser()
         if not src_p.is_file():
@@ -937,7 +1064,7 @@ def _generate_image(args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]
                         f"(HTTP {exc.code}, NVCF={nvcf_status or 'timeout'}"
                         + (f", source={nvcf_src}" if nvcf_src else "")
                         + (f", reqid={req_id}" if req_id else "")
-                        + "). NVIDIA's free hosted FLUX GPU queue is currently overloaded/unresponsive."
+                        + "). Try switching Image Gen to a Cloudflare @cf/ model."
                     ),
                 }
             return {
@@ -945,7 +1072,6 @@ def _generate_image(args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]
                 "error": f"NVIDIA GenAI ({image_model}) HTTP {exc.code}: {err_body or exc.reason}",
             }
 
-        # Handle NVCF async 202 polling cleanly if the worker accepted and needs extra seconds
         req_id = resp_headers.get("nvcf-reqid", "")
         poll_attempt = 0
         while status_code == 202 and req_id and poll_attempt < 4:
@@ -973,15 +1099,15 @@ def _generate_image(args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]
                 "success": False,
                 "error": f"NVIDIA GenAI ({image_model}) returned HTTP {status_code} without image payload (keys: {list(data.keys())}).",
             }
-        out_path.write_bytes(base64.b64decode(b64))
+        saved = _write_detected_image(base64.b64decode(b64), out_path)
         return {
             "success": True,
-            "message": f"Generated image via companion model {image_model} ({width}x{height}): {out_path}",
+            "message": f"Generated image via companion model {image_model} ({width}x{height}): {saved}",
             "artifact": {
                 "kind": "image",
-                "name": out_path.name,
-                "path": str(out_path),
-                "sizeLabel": f"{max(1, out_path.stat().st_size // 1024)} KB",
+                "name": saved.name,
+                "path": str(saved),
+                "sizeLabel": f"{max(1, saved.stat().st_size // 1024)} KB",
             },
         }
     except Exception as exc:
@@ -989,6 +1115,46 @@ def _generate_image(args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]
             "success": False,
             "error": f"NVIDIA GenAI ({image_model}) failed: {exc}",
         }
+
+
+def _generate_image(args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+    ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
+    prompt = str(args.get("prompt", "")).strip()
+    if not prompt:
+        return {"success": False, "error": "Image generation requires a non-empty prompt."}
+
+    raw_name = Path(str(args.get("filename", f"ai-image-{int(time.time())}.png"))).name
+    if not raw_name.lower().endswith((".png", ".jpg", ".jpeg", ".webp")):
+        raw_name = f"{Path(raw_name).stem}.png"
+    out_path = ARTIFACTS_DIR / raw_name
+    width = _snap_flux_dim(int(args.get("width", 1024) or 1024))
+    height = _snap_flux_dim(int(args.get("height", 1024) or 1024))
+    source_image = str(args.get("source_image", "") or "").strip()
+
+    keys = ctx.get("keys") or {}
+    image_model = str((ctx.get("config") or {}).get("imageGenModel") or "@cf/black-forest-labs/flux-1-schnell").strip()
+
+    if image_model.startswith("@cf/"):
+        return _generate_image_cloudflare(
+            prompt,
+            image_model,
+            width,
+            height,
+            source_image,
+            out_path,
+            str(keys.get("cloudflare", "")).strip(),
+            str(keys.get("cloudflare_account", "")).strip(),
+        )
+
+    return _generate_image_nvidia(
+        prompt,
+        image_model,
+        width,
+        height,
+        source_image,
+        out_path,
+        str(keys.get("nvidia", "")).strip(),
+    )
 
 
 def _inspect_screen(args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:

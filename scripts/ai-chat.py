@@ -41,7 +41,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "geminiModel": "gemini-2.5-flash",
     "ollamaModel": "llama3.2:latest",
     "visionModel": "nvidia/nemotron-3.5-super-vl-120b-a12b",
-    "imageGenModel": "black-forest-labs/flux.1-dev",
+    "imageGenModel": "@cf/black-forest-labs/flux-1-schnell",
     "customNvidiaModels": [
         "nvidia/nemotron-3.5-super-vl-120b-a12b",
         "nvidia/nemotron-3.5-lightning-30b-a3b",
@@ -50,9 +50,13 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "moonshotai/kimi-k3.1-pro",
     ],
     "customImageGenModels": [
+        "@cf/black-forest-labs/flux-1-schnell",
+        "@cf/black-forest-labs/flux-2-dev",
+        "@cf/black-forest-labs/flux-2-klein-4b",
+        "@cf/leonardo/lucid-origin",
+        "@cf/bytedance/stable-diffusion-xl-lightning",
         "black-forest-labs/flux.1-dev",
         "black-forest-labs/flux.1-schnell",
-        "black-forest-labs/flux.1-kontext-dev",
     ],
     "agentMode": True,
     "safetyMode": "standard",  # "strict" | "standard" | "autonomous"
@@ -71,7 +75,7 @@ SYSTEM_PROMPT = (
     "- To interact with an existing window, first call `focus_window`, then `type_text(..., press_enter=true)` or `press_hotkey`.\n"
     "- Prefer deterministic tools (Hyprland IPC, shell_control, wpctl/brightnessctl) over synthetic mouse clicks.\n"
     "- Use `inspect_screen` only when visual UI inspection is actually needed.\n"
-    "- IMPORTANT: You are paired with a companion NVIDIA GenAI image generation model via `generate_image`. Never say you cannot generate images—whenever the user asks to generate, create, draw, or edit an image, ALWAYS invoke `generate_image`.\n"
+    "- IMPORTANT: You are paired with a companion image generation model (Cloudflare Workers AI @cf/... or NVIDIA GenAI) via `generate_image`. Never say you cannot generate images—whenever the user asks to generate, create, draw, or edit an image, ALWAYS invoke `generate_image`.\n"
     "- NEVER report an action succeeded unless the tool returned `success: true`. If a tool returns `success: false`, explain the error honestly.\n"
     "- When creating files or reports, use `create_document` and mention the output path clearly."
 )
@@ -114,7 +118,7 @@ def load_keys() -> dict[str, str]:
 def load_key_status() -> dict[str, dict[str, Any]]:
     raw = load_keys()
     status: dict[str, dict[str, Any]] = {}
-    for k in ("nvidia", "openrouter", "gemini"):
+    for k in ("nvidia", "openrouter", "gemini", "cloudflare", "cloudflare_account"):
         val = raw.get(k, "")
         if val:
             hint = f"{val[:6]}…{val[-4:]}" if len(val) > 12 else "••••••"
@@ -232,7 +236,7 @@ def cmd_save_key() -> int:
 
     provider = str(payload.get("provider", "")).strip().lower()
     key = str(payload.get("key", "")).strip()
-    if provider not in {"nvidia", "openrouter", "gemini"}:
+    if provider not in {"nvidia", "openrouter", "gemini", "cloudflare", "cloudflare_account"}:
         emit({"ok": False, "error": "Unsupported provider"})
         return 1
 

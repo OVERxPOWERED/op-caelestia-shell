@@ -215,12 +215,29 @@ PageBase {
         }
 
         ApiKeyRow {
-            last: true
             providerId: "gemini"
             title: "Google Gemini API key"
             placeholder: "AIza..."
             configured: AiChat.keyStatus.gemini?.configured ?? false
             hint: AiChat.keyStatus.gemini?.hint ?? ""
+        }
+
+        ApiKeyRow {
+            providerId: "cloudflare_account"
+            title: "Cloudflare Account ID"
+            placeholder: "32-char Account ID"
+            inputEchoMode: TextInput.Normal
+            configured: AiChat.keyStatus.cloudflare_account?.configured ?? false
+            hint: AiChat.keyStatus.cloudflare_account?.hint ?? ""
+        }
+
+        ApiKeyRow {
+            last: true
+            providerId: "cloudflare"
+            title: "Cloudflare Workers AI Token"
+            placeholder: "Workers AI API Token"
+            configured: AiChat.keyStatus.cloudflare?.configured ?? false
+            hint: AiChat.keyStatus.cloudflare?.hint ?? ""
         }
 
         // =========================================================================
@@ -284,8 +301,8 @@ PageBase {
 
         TextFieldRow {
             label: Tr.tr("Companion image gen model")
-            subtext: Tr.tr("NVIDIA GenAI model used for image creation (flux.1-dev, flux.1-schnell, flux.1-kontext-dev)")
-            placeholderText: "black-forest-labs/flux.1-dev"
+            subtext: Tr.tr("Cloudflare @cf/... (10k free Neurons/day) or NVIDIA GenAI model ID")
+            placeholderText: "@cf/black-forest-labs/flux-1-schnell"
             value: AiChat.imageGenModel
             onEditingFinished: val => {
                 if (val.trim())
@@ -351,6 +368,91 @@ PageBase {
             subtext: Tr.tr("Remove cached clipboard & screenshot uploads")
             onClicked: AiChat.clearAttachmentCache()
         }
+
+        // =========================================================================
+        // Chat History Management
+        // =========================================================================
+        SectionHeader {
+            text: Tr.tr("Chat History")
+        }
+
+        InfoRow {
+            first: true
+            icon: "forum"
+            label: Tr.tr("Saved conversations")
+            subtext: Tr.tr("Stored locally in ~/.local/state/caelestia/ai-chats.json")
+            value: Tr.tr("%1 chat(s)").arg(AiChat.chats.length)
+        }
+
+        RowButton {
+            last: AiChat.chats.length === 0
+            icon: "delete_forever"
+            text: Tr.tr("Delete all chats")
+            subtext: Tr.tr("Permanently remove every saved chat conversation")
+            disabled: AiChat.chats.length === 0
+            onClicked: AiChat.deleteAllChats()
+        }
+
+        Repeater {
+            model: AiChat.chats
+
+            ConnectedRect {
+                id: nexusChatRow
+
+                required property int index
+                required property var modelData
+                readonly property int msgCount: Array.isArray(modelData.messages) ? modelData.messages.length : 0
+
+                last: index === AiChat.chats.length - 1
+                Layout.fillWidth: true
+                implicitHeight: nexusChatLayout.implicitHeight + Tokens.padding.medium * 2
+
+                RowLayout {
+                    id: nexusChatLayout
+
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.leftMargin: Tokens.padding.largeIncreased
+                    anchors.rightMargin: Tokens.padding.largeIncreased
+                    spacing: Tokens.spacing.small
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: nexusChatRow.modelData.title || Tr.tr("New chat")
+                            font: Tokens.font.body.small
+                            elide: Text.ElideRight
+                        }
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: `${nexusChatRow.msgCount} msg(s) · ${AiChat.formatChatTime(nexusChatRow.modelData.updatedAt)} · ${(nexusChatRow.modelData.model || "").split("/").pop()}`
+                            color: Colours.palette.m3onSurfaceVariant
+                            font: Tokens.font.label.small
+                            elide: Text.ElideMiddle
+                        }
+                    }
+
+                    TextButton {
+                        type: ButtonBase.Tonal
+                        text: Tr.tr("Clear")
+                        disabled: nexusChatRow.msgCount === 0
+                        onClicked: AiChat.clearChatHistory(nexusChatRow.modelData.id)
+                    }
+
+                    IconButton {
+                        icon: "delete_outline"
+                        type: IconButton.Text
+                        font: Tokens.font.icon.small
+                        onClicked: AiChat.deleteChat(nexusChatRow.modelData.id)
+                    }
+                }
+            }
+        }
     }
 
     component ApiKeyRow: ConnectedRect {
@@ -361,6 +463,7 @@ PageBase {
         required property string placeholder
         required property bool configured
         required property string hint
+        property int inputEchoMode: TextInput.Password
 
         Layout.fillWidth: true
         implicitHeight: apiRowLayout.implicitHeight + Tokens.padding.medium + Math.max(0, Tokens.padding.large - apiField.verticalPadding) * 2
@@ -401,7 +504,7 @@ PageBase {
                 Layout.preferredWidth: Tokens.sizes.nexus.textFieldWidth
                 Layout.alignment: Qt.AlignVCenter
                 verticalPadding: Tokens.padding.small
-                echoMode: TextInput.Password
+                echoMode: apiRow.inputEchoMode
                 placeholderText: apiRow.configured ? Tr.tr("Paste new key…") : apiRow.placeholder
                 onAccepted: {
                     if (text.trim()) {

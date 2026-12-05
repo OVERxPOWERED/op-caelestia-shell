@@ -15,7 +15,7 @@ Singleton {
     property string geminiModel: "gemini-2.5-flash"
     property string ollamaModel: "llama3.2:latest"
     property string visionModel: "nvidia/nemotron-3.5-super-vl-120b-a12b"
-    property string imageGenModel: "black-forest-labs/flux.1-dev"
+    property string imageGenModel: "@cf/black-forest-labs/flux-1-schnell"
 
     property var customNvidiaModels: [
         "nvidia/nemotron-3.5-super-vl-120b-a12b",
@@ -25,9 +25,13 @@ Singleton {
         "moonshotai/kimi-k3.1-pro"
     ]
     property var customImageGenModels: [
+        "@cf/black-forest-labs/flux-1-schnell",
+        "@cf/black-forest-labs/flux-2-dev",
+        "@cf/black-forest-labs/flux-2-klein-4b",
+        "@cf/leonardo/lucid-origin",
+        "@cf/bytedance/stable-diffusion-xl-lightning",
         "black-forest-labs/flux.1-dev",
-        "black-forest-labs/flux.1-schnell",
-        "black-forest-labs/flux.1-kontext-dev"
+        "black-forest-labs/flux.1-schnell"
     ]
     property var nvidiaCatalogModels: []
     property bool fetchingNvidiaModels: false
@@ -61,11 +65,22 @@ Singleton {
         gemini: {
             configured: false,
             hint: ""
+        },
+        cloudflare: {
+            configured: false,
+            hint: ""
+        },
+        cloudflare_account: {
+            configured: false,
+            hint: ""
         }
     })
 
     // Conversation state: [{ id, role, content, attachments, provider, model, streaming, error, toolEvents, toolCard, artifacts }]
     property var messages: []
+    // Persistent multi-chat threads: [{ id, title, createdAt, updatedAt, provider, model, messages }]
+    property var chats: []
+    property string activeChatId: ""
     // Pending composer attachments: [{ id, kind, name, path, sizeLabel, preview }]
     property var attachments: []
     // Sent prompt history for Up/Down arrow key traversal
@@ -109,29 +124,54 @@ Singleton {
         const parts = clean.split("/");
         return parts[parts.length - 1] || clean;
     }
+    readonly property bool cloudflareReady: Boolean(keyStatus.cloudflare?.configured) && Boolean(keyStatus.cloudflare_account?.configured)
     readonly property var imageGenPresets: [
         {
-            id: "black-forest-labs/flux.1-dev",
-            label: "FLUX.1 Dev",
-            icon: "auto_awesome",
-            subtitle: "30-step NVIDIA GenAI flagship",
-            badge: keyStatus.nvidia?.configured ? "Best" : "No Key",
-            isLive: Boolean(keyStatus.nvidia?.configured)
-        },
-        {
-            id: "black-forest-labs/flux.1-schnell",
-            label: "FLUX.1 Schnell",
+            id: "@cf/black-forest-labs/flux-1-schnell",
+            label: "CF · FLUX.1 Schnell",
             icon: "bolt",
-            subtitle: "4-step fast NVIDIA GenAI",
-            badge: keyStatus.nvidia?.configured ? "Fast" : "No Key",
-            isLive: Boolean(keyStatus.nvidia?.configured)
+            subtitle: "10k free Neurons/day · Fast 4-step",
+            badge: cloudflareReady ? "Free" : "CF Key",
+            isLive: cloudflareReady
         },
         {
-            id: "black-forest-labs/flux.1-kontext-dev",
-            label: "FLUX.1 Kontext Dev",
+            id: "@cf/black-forest-labs/flux-2-dev",
+            label: "CF · FLUX.2 Dev",
+            icon: "auto_awesome",
+            subtitle: "10k free Neurons/day · High detail",
+            badge: cloudflareReady ? "Best CF" : "CF Key",
+            isLive: cloudflareReady
+        },
+        {
+            id: "@cf/black-forest-labs/flux-2-klein-4b",
+            label: "CF · FLUX.2 Klein 4B",
+            icon: "flash_on",
+            subtitle: "Ultra-fast distilled FLUX.2",
+            badge: cloudflareReady ? "Fast" : "CF Key",
+            isLive: cloudflareReady
+        },
+        {
+            id: "@cf/leonardo/lucid-origin",
+            label: "CF · Lucid Origin",
+            icon: "palette",
+            subtitle: "Leonardo vibrant & stylistic",
+            badge: cloudflareReady ? "Style" : "CF Key",
+            isLive: cloudflareReady
+        },
+        {
+            id: "@cf/bytedance/stable-diffusion-xl-lightning",
+            label: "CF · SDXL Lightning",
             icon: "brush",
-            subtitle: "Image editing (needs source image)",
-            badge: "Edit",
+            subtitle: "Lightweight 4-step SDXL",
+            badge: cloudflareReady ? "Light" : "CF Key",
+            isLive: cloudflareReady
+        },
+        {
+            id: "black-forest-labs/flux.1-dev",
+            label: "NVIDIA · FLUX.1 Dev",
+            icon: "deployed_code",
+            subtitle: "NVIDIA GenAI 30-step (may queue)",
+            badge: keyStatus.nvidia?.configured ? "NVIDIA" : "No Key",
             isLive: false
         }
     ]
@@ -294,7 +334,187 @@ Singleton {
         attachments = [];
     }
 
+    function serializeMessages(msgs: var): var {
+        if (!Array.isArray(msgs))
+            return [];
+        return msgs.map(m => {
+            const copy = Object.assign({}, m, {
+                streaming: false
+            });
+            if (copy.toolCard) {
+                const tc = Object.assign({}, copy.toolCard);
+                delete tc.resumeState;
+                copy.toolCard = tc;
+            }
+            return copy;
+        });
+    }
+
+    function saveChatsStore(): void {
+        try {
+            chatsFile.setText(JSON.stringify(chats, null, 2));
+        } catch (e) {
+            console.warn("AiChat chats save error:", e);
+        }
+    }
+
+    function formatChatTime(ts: real): string {
+        if (!ts)
+            return "";
+        const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+        if (diffSec < 60)
+            return "Just now";
+        if (diffSec < 3600)
+            return `${Math.floor(diffSec / 60)}m ago`;
+        if (diffSec < 86400)
+            return `${Math.floor(diffSec / 3600)}h ago`;
+        const d = new Date(ts);
+        return Qt.formatDate(d, "MMM d");
+    }
+
+    function syncActiveChat(titleHint = ""): void {
+        const now = Date.now();
+        const serialized = serializeMessages(messages);
+        if (!activeChatId) {
+            if (serialized.length === 0)
+                return;
+            const newId = `chat-${now}-${Math.floor(Math.random() * 10000)}`;
+            const cleanTitle = (titleHint || serialized[0]?.content || "New chat").replace(/\s+/g, " ").trim().slice(0, 48) || "New chat";
+            const entry = {
+                id: newId,
+                title: cleanTitle,
+                createdAt: now,
+                updatedAt: now,
+                provider: provider,
+                model: model,
+                messages: serialized
+            };
+            activeChatId = newId;
+            chats = [entry, ...chats].slice(0, 60);
+            saveChatsStore();
+            return;
+        }
+
+        const idx = chats.findIndex(c => c.id === activeChatId);
+        if (idx < 0) {
+            if (serialized.length === 0)
+                return;
+            const cleanTitle = (titleHint || serialized[0]?.content || "New chat").replace(/\s+/g, " ").trim().slice(0, 48) || "New chat";
+            const entry = {
+                id: activeChatId,
+                title: cleanTitle,
+                createdAt: now,
+                updatedAt: now,
+                provider: provider,
+                model: model,
+                messages: serialized
+            };
+            chats = [entry, ...chats].slice(0, 60);
+            saveChatsStore();
+            return;
+        }
+
+        const existing = chats[idx];
+        const nextTitle = (existing.title === "New chat" || !existing.title) && (titleHint || serialized[0]?.content)
+            ? (titleHint || serialized[0]?.content || "New chat").replace(/\s+/g, " ").trim().slice(0, 48)
+            : existing.title;
+        const updated = Object.assign({}, existing, {
+            title: nextTitle || "New chat",
+            updatedAt: now,
+            provider: provider,
+            model: model,
+            messages: serialized
+        });
+        const rest = chats.filter((_, i) => i !== idx);
+        chats = [updated, ...rest].slice(0, 60);
+        saveChatsStore();
+    }
+
+    function newChat(): void {
+        stop();
+        if (messages.length > 0)
+            syncActiveChat();
+        activeChatId = "";
+        messages = [];
+        attachments = [];
+        historyIndex = -1;
+        draftPrompt = "";
+        statusNotice = "";
+    }
+
+    function loadChat(chatId: string): void {
+        const target = chats.find(c => c.id === chatId);
+        if (!target)
+            return;
+        stop();
+        activeChatId = target.id;
+        messages = [...(target.messages || [])];
+        attachments = [];
+        historyIndex = -1;
+        draftPrompt = "";
+        statusNotice = "";
+        messageAppended();
+    }
+
+    function clearChatHistory(chatId: string): void {
+        if (!chatId) {
+            clearChat();
+            return;
+        }
+        const idx = chats.findIndex(c => c.id === chatId);
+        if (idx >= 0) {
+            const copy = Object.assign({}, chats[idx], {
+                messages: [],
+                updatedAt: Date.now()
+            });
+            const next = [...chats];
+            next[idx] = copy;
+            chats = next;
+            saveChatsStore();
+        }
+        if (chatId === activeChatId) {
+            stop();
+            messages = [];
+            attachments = [];
+            historyIndex = -1;
+            draftPrompt = "";
+            statusNotice = "";
+        }
+    }
+
+    function deleteChat(chatId: string): void {
+        if (!chatId)
+            return;
+        chats = chats.filter(c => c.id !== chatId);
+        saveChatsStore();
+        if (chatId === activeChatId) {
+            stop();
+            activeChatId = "";
+            messages = [];
+            attachments = [];
+            historyIndex = -1;
+            draftPrompt = "";
+            statusNotice = "";
+        }
+    }
+
+    function deleteAllChats(): void {
+        stop();
+        chats = [];
+        saveChatsStore();
+        activeChatId = "";
+        messages = [];
+        attachments = [];
+        historyIndex = -1;
+        draftPrompt = "";
+        statusNotice = "";
+    }
+
     function clearChat(): void {
+        if (activeChatId) {
+            clearChatHistory(activeChatId);
+            return;
+        }
         stop();
         messages = [];
         attachments = [];
@@ -427,6 +647,7 @@ Singleton {
         const next = [...messages];
         next[lastIdx] = copy;
         messages = next;
+        syncActiveChat();
         streamUpdated();
     }
 
@@ -473,6 +694,7 @@ Singleton {
                 const next = [...messages];
                 next[lastIdx] = updated;
                 messages = next;
+                syncActiveChat();
                 streamUpdated();
             } else if (ev.type === "tool_confirm" && ev.tool) {
                 const card = Object.assign({}, ev.tool, {
@@ -547,6 +769,7 @@ Singleton {
         const nextHistory = [...messages, userMsg, assistantMsg];
         messages = nextHistory;
         streaming = true;
+        syncActiveChat(text || userMsg.content);
         messageAppended();
 
         const apiMessages = nextHistory.slice(0, -1).map(m => ({
@@ -579,6 +802,23 @@ Singleton {
                 const parsed = JSON.parse(text());
                 if (Array.isArray(parsed))
                     root.promptHistory = parsed.filter(x => typeof x === "string" && x.trim().length > 0).slice(-100);
+            } catch (e) {}
+        }
+    }
+
+    FileView {
+        id: chatsFile
+
+        path: `${Paths.state}/ai-chats.json`
+        printErrors: false
+        onLoaded: {
+            try {
+                const parsed = JSON.parse(text());
+                if (Array.isArray(parsed)) {
+                    root.chats = parsed.filter(c => c && typeof c.id === "string").map(c => Object.assign({}, c, {
+                        messages: root.serializeMessages(c.messages || [])
+                    }));
+                }
             } catch (e) {}
         }
     }
@@ -694,7 +934,13 @@ Singleton {
                     const res = JSON.parse(text.trim() || "{}");
                     if (res.ok && res.keys) {
                         root.keyStatus = res.keys;
-                        Toaster.toast("API Key Saved", "Stored securely in ~/.config/caelestia/ai-keys.json", "key", Toast.Success);
+                        const cfBoth = Boolean(res.keys.cloudflare?.configured) && Boolean(res.keys.cloudflare_account?.configured);
+                        if (cfBoth && !root.imageGenModel.startsWith("@cf/")) {
+                            root.setImageGenModel("@cf/black-forest-labs/flux-1-schnell");
+                            Toaster.toast("Cloudflare Ready", "Switched companion Image Gen to FLUX.1 Schnell", "bolt", Toast.Success);
+                        } else {
+                            Toaster.toast("API Key Saved", "Stored securely in ~/.config/caelestia/ai-keys.json", "key", Toast.Success);
+                        }
                     } else if (res.error) {
                         Toaster.toast("Key Save Failed", res.error, "error", Toast.Error);
                     }

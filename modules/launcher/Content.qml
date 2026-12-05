@@ -542,7 +542,7 @@ Item {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.top: parent.top
-                        text: Tr.tr("Ask %1 (%2)… (Shift+Enter: newline)").arg(AiChat.activeProviderLabel).arg(AiChat.activeModelShort)
+                        text: Tr.tr("Ask %1… (Shift+Enter: newline)").arg(AiChat.activeProviderLabel)
                         color: Colours.palette.m3onSurfaceVariant
                         font: aiComposer.font
                         elide: Text.ElideRight

@@ -22,9 +22,10 @@ Item {
     property bool showModelPicker: false
     property bool showKeysDrawer: false
     property bool showHistoryDrawer: false
+    property bool showMenuDrawer: false
     property string pickerMode: "chat" // "chat" | "image"
 
-    readonly property bool anyOverlayOpen: showModelPicker || showKeysDrawer || showHistoryDrawer
+    readonly property bool anyOverlayOpen: showModelPicker || showKeysDrawer || showHistoryDrawer || showMenuDrawer
     property real backdropBlurAmount: anyOverlayOpen ? 0.55 : 0.0
 
     readonly property var starterPrompts: [
@@ -59,10 +60,11 @@ Item {
     ]
 
     function closePopovers(): bool {
-        if (showModelPicker || showKeysDrawer || showHistoryDrawer) {
+        if (showModelPicker || showKeysDrawer || showHistoryDrawer || showMenuDrawer) {
             showModelPicker = false;
             showKeysDrawer = false;
             showHistoryDrawer = false;
+            showMenuDrawer = false;
             return true;
         }
         return false;
@@ -165,8 +167,8 @@ Item {
                     Item {
                         id: modelPillSlot
 
-                        Layout.maximumWidth: 264
-                        implicitWidth: Math.min(closedPillMeasure.implicitWidth + Tokens.padding.medium * 2, 264)
+                        Layout.maximumWidth: 320
+                        implicitWidth: Math.min(closedPillMeasure.implicitWidth + Tokens.padding.medium * 2, 320)
                         implicitHeight: 32
 
                         RowLayout {
@@ -192,7 +194,43 @@ Item {
                         }
                     }
 
-                    // System Automation Agent Tools toggle pill
+                    Item {
+                        Layout.fillWidth: true
+                    }
+
+                    // Smoothly collapsing Panic active badge
+                    Item {
+                        readonly property bool active: Boolean(AiChat.capabilities.panicActive)
+
+                        implicitWidth: active ? panicBtn.implicitWidth : 0
+                        implicitHeight: panicBtn.implicitHeight
+                        visible: implicitWidth > 0.5
+                        opacity: active ? 1 : 0
+                        clip: true
+
+                        IconButton {
+                            id: panicBtn
+
+                            icon: "emergency"
+                            type: IconButton.Filled
+                            font: Tokens.font.icon.small
+                            onClicked: AiChat.togglePanic(false)
+                        }
+
+                        Behavior on implicitWidth {
+                            Anim {
+                                type: Anim.FastSpatial
+                            }
+                        }
+
+                        Behavior on opacity {
+                            Anim {
+                                type: Anim.FastEffects
+                            }
+                        }
+                    }
+
+                    // System Automation Agent / Chat mode toggle pill (right side)
                     StyledRect {
                         implicitWidth: toolsPillRow.implicitWidth + Tokens.padding.medium * 2
                         implicitHeight: 32
@@ -271,110 +309,21 @@ Item {
                         }
                     }
 
+                    // Single reserved slot for the collapsible actions menu button (morphs into Menu / History / Keys)
                     Item {
-                        Layout.fillWidth: true
-                    }
+                        id: menuBtnSlot
 
-                    // Smoothly collapsing Panic active badge
-                    Item {
-                        readonly property bool active: Boolean(AiChat.capabilities.panicActive)
-
-                        implicitWidth: active ? panicBtn.implicitWidth : 0
-                        implicitHeight: panicBtn.implicitHeight
-                        visible: implicitWidth > 0.5
-                        opacity: active ? 1 : 0
-                        clip: true
+                        implicitWidth: menuSlotMeasurer.implicitWidth
+                        implicitHeight: menuSlotMeasurer.implicitHeight
 
                         IconButton {
-                            id: panicBtn
-
-                            icon: "emergency"
-                            type: IconButton.Filled
-                            font: Tokens.font.icon.small
-                            onClicked: AiChat.togglePanic(false)
-                        }
-
-                        Behavior on implicitWidth {
-                            Anim {
-                                type: Anim.FastSpatial
-                            }
-                        }
-
-                        Behavior on opacity {
-                            Anim {
-                                type: Anim.FastEffects
-                            }
-                        }
-                    }
-
-                    // Reserved layout slot for the morphing API Keys Button
-                    Item {
-                        id: keysBtnSlot
-
-                        implicitWidth: keySlotMeasurer.implicitWidth
-                        implicitHeight: keySlotMeasurer.implicitHeight
-
-                        IconButton {
-                            id: keySlotMeasurer
+                            id: menuSlotMeasurer
 
                             visible: false
-                            icon: "key"
+                            icon: "more_vert"
                             type: IconButton.Tonal
                             font: Tokens.font.icon.small
                         }
-                    }
-
-                    // Reserved layout slot for the morphing Chat History Button
-                    Item {
-                        id: historyBtnSlot
-
-                        implicitWidth: historySlotMeasurer.implicitWidth
-                        implicitHeight: historySlotMeasurer.implicitHeight
-
-                        IconButton {
-                            id: historySlotMeasurer
-
-                            visible: false
-                            icon: "history"
-                            type: IconButton.Tonal
-                            font: Tokens.font.icon.small
-                        }
-                    }
-
-                    // Start a brand-new chat thread (preserving existing chat in history)
-                    IconButton {
-                        icon: "edit_square"
-                        type: IconButton.Text
-                        font: Tokens.font.icon.small
-                        onClicked: {
-                            root.closePopovers();
-                            AiChat.newChat();
-                            root.composer.forceActiveFocus();
-                        }
-                    }
-
-                    // Clear active chat messages
-                    IconButton {
-                        icon: "delete_sweep"
-                        type: IconButton.Text
-                        font: Tokens.font.icon.small
-                        enabled: AiChat.messages.length > 0 || AiChat.attachments.length > 0
-                        opacity: enabled ? 1 : 0.4
-                        onClicked: AiChat.clearChat()
-
-                        Behavior on opacity {
-                            Anim {
-                                type: Anim.FastEffects
-                            }
-                        }
-                    }
-
-                    // Open Nexus AI & Automation settings
-                    IconButton {
-                        icon: "tune"
-                        type: IconButton.Text
-                        font: Tokens.font.icon.small
-                        onClicked: root.openNexusAiSettings()
                     }
                 }
             }
@@ -1386,7 +1335,7 @@ Item {
         radius: root.showModelPicker ? Tokens.rounding.large : closedH / 2
         color: "transparent"
         visible: opacity > 0.01
-        opacity: (root.showKeysDrawer || root.showHistoryDrawer) ? 0 : 1
+        opacity: (root.showKeysDrawer || root.showHistoryDrawer || root.showMenuDrawer) ? 0 : 1
         scale: !root.showModelPicker && pillHover.hovered ? 1.015 : 1
 
         // Frosted blur of underlying chat when expanded
@@ -1440,6 +1389,7 @@ Item {
                 onClicked: {
                     root.showKeysDrawer = false;
                     root.showHistoryDrawer = false;
+                    root.showMenuDrawer = false;
                     root.pickerMode = "chat";
                     root.showModelPicker = true;
                     customModelField.text = AiChat.model;
@@ -2055,16 +2005,220 @@ Item {
     }
 
     // =========================================================================
-    // MORPHING CARD 2: Key Button <-> Compact Frosted Cloud API Keys Panel
-    // Anchored at top-right of the key button, morphs leftward & downward!
+    // MORPHING CARD 2: Menu Button <-> Compact Collapsible Actions Menu
+    // Houses New Chat, Chat History, Clear Chat, Cloud API Keys, Nexus Settings
+    // =========================================================================
+    StyledClippingRect {
+        id: menuMorphCard
+
+        readonly property real closedX: headerBar.x + headerRow.x + menuBtnSlot.x
+        readonly property real closedY: headerBar.y + headerRow.y + menuBtnSlot.y
+        readonly property real closedW: menuBtnSlot.width
+        readonly property real closedH: menuBtnSlot.height
+        readonly property real openW: 224
+        readonly property real openX: Math.max(8, Math.min(closedX + closedW - openW, root.width - openW - 8))
+        readonly property real openH: menuCol.implicitHeight + Tokens.padding.small * 2
+
+        z: root.showMenuDrawer ? 26 : 23
+        x: root.showMenuDrawer ? openX : closedX
+        y: closedY
+        width: root.showMenuDrawer ? openW : closedW
+        height: root.showMenuDrawer ? openH : closedH
+        radius: root.showMenuDrawer ? Tokens.rounding.large : closedH / 2
+        color: "transparent"
+        visible: opacity > 0.01
+        opacity: (root.showModelPicker || root.showKeysDrawer || root.showHistoryDrawer) ? 0 : 1
+        scale: !root.showMenuDrawer && menuBtnHover.hovered ? 1.06 : 1
+
+        MultiEffect {
+            anchors.fill: parent
+            autoPaddingEnabled: false
+            blurEnabled: true
+            blur: 1.0
+            blurMax: 64
+            blurMultiplier: 1.2
+            visible: !GameMode.enabled && (root.showMenuDrawer || menuMorphCard.width > menuMorphCard.closedW + 4)
+
+            source: ShaderEffectSource {
+                sourceItem: chatBackdropLayer
+                sourceRect: Qt.rect(menuMorphCard.x, menuMorphCard.y, menuMorphCard.width, menuMorphCard.height)
+            }
+        }
+
+        StyledRect {
+            anchors.fill: parent
+            radius: menuMorphCard.radius
+            color: root.showMenuDrawer ? Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.90) : Colours.tPalette.m3surfaceContainerHighest
+            border.width: root.showMenuDrawer ? 1 : 0
+            border.color: Colours.tPalette.m3outlineVariant
+
+            GlassRim {
+                z: 4
+                radius: parent.radius
+                visible: root.showMenuDrawer
+            }
+
+            Behavior on color {
+                CAnim {}
+            }
+        }
+
+        // Closed Menu Button Face
+        Item {
+            anchors.fill: parent
+            visible: opacity > 0.01
+            opacity: root.showMenuDrawer ? 0 : 1
+
+            HoverHandler {
+                id: menuBtnHover
+            }
+
+            StateLayer {
+                radius: menuMorphCard.radius
+                color: Colours.palette.m3onSurface
+                onClicked: {
+                    root.showModelPicker = false;
+                    root.showKeysDrawer = false;
+                    root.showHistoryDrawer = false;
+                    root.showMenuDrawer = true;
+                }
+            }
+
+            MaterialIcon {
+                anchors.centerIn: parent
+                text: "more_vert"
+                fontStyle: Tokens.font.icon.small
+                color: Colours.palette.m3onSurface
+            }
+
+            Behavior on opacity {
+                Anim {
+                    type: Anim.FastEffects
+                }
+            }
+        }
+
+        // Expanded Collapsible Actions Menu
+        ColumnLayout {
+            id: menuCol
+
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: Tokens.padding.small
+            spacing: 2
+            visible: opacity > 0.01
+            opacity: root.showMenuDrawer ? 1 : 0
+
+            Behavior on opacity {
+                Anim {
+                    type: Anim.DefaultEffects
+                }
+            }
+
+            MenuActionRow {
+                icon: "edit_square"
+                label: Tr.tr("New chat")
+                onTriggered: {
+                    root.showMenuDrawer = false;
+                    AiChat.newChat();
+                    root.composer.forceActiveFocus();
+                }
+            }
+
+            MenuActionRow {
+                icon: "history"
+                label: Tr.tr("Chat history")
+                badgeText: AiChat.chats.length > 0 ? `${AiChat.chats.length}` : ""
+                onTriggered: {
+                    root.showMenuDrawer = false;
+                    root.showHistoryDrawer = true;
+                }
+            }
+
+            MenuActionRow {
+                icon: "delete_sweep"
+                label: Tr.tr("Clear chat")
+                enabled: AiChat.messages.length > 0 || AiChat.attachments.length > 0
+                onTriggered: {
+                    root.showMenuDrawer = false;
+                    AiChat.clearChat();
+                    root.composer.forceActiveFocus();
+                }
+            }
+
+            MenuActionRow {
+                icon: "key"
+                label: Tr.tr("Cloud API keys")
+                onTriggered: {
+                    root.showMenuDrawer = false;
+                    root.showKeysDrawer = true;
+                }
+            }
+
+            MenuActionRow {
+                icon: "tune"
+                label: Tr.tr("AI & automation settings")
+                onTriggered: {
+                    root.showMenuDrawer = false;
+                    root.openNexusAiSettings();
+                }
+            }
+        }
+
+        Behavior on x {
+            Anim {
+                type: Anim.DefaultSpatial
+            }
+        }
+
+        Behavior on y {
+            Anim {
+                type: Anim.DefaultSpatial
+            }
+        }
+
+        Behavior on width {
+            Anim {
+                type: Anim.DefaultSpatial
+            }
+        }
+
+        Behavior on height {
+            Anim {
+                type: Anim.DefaultSpatial
+            }
+        }
+
+        Behavior on radius {
+            Anim {
+                type: Anim.DefaultSpatial
+            }
+        }
+
+        Behavior on opacity {
+            Anim {
+                type: Anim.FastEffects
+            }
+        }
+
+        Behavior on scale {
+            Anim {
+                type: Anim.FastSpatial
+            }
+        }
+    }
+
+    // =========================================================================
+    // MORPHING CARD 3: Cloud API Keys Panel (morphs out of menuBtnSlot)
     // =========================================================================
     StyledClippingRect {
         id: keysMorphCard
 
-        readonly property real closedX: headerBar.x + headerRow.x + keysBtnSlot.x
-        readonly property real closedY: headerBar.y + headerRow.y + keysBtnSlot.y
-        readonly property real closedW: keysBtnSlot.width
-        readonly property real closedH: keysBtnSlot.height
+        readonly property real closedX: headerBar.x + headerRow.x + menuBtnSlot.x
+        readonly property real closedY: headerBar.y + headerRow.y + menuBtnSlot.y
+        readonly property real closedW: menuBtnSlot.width
+        readonly property real closedH: menuBtnSlot.height
         readonly property real openW: Math.min(root.width - 16, 408)
         readonly property real openX: Math.max(8, Math.min(closedX + closedW - openW, root.width - openW - 8))
         readonly property real openH: keysCol.implicitHeight + (Tokens.padding.small + 2) * 2
@@ -2077,8 +2231,7 @@ Item {
         radius: root.showKeysDrawer ? Tokens.rounding.large : closedH / 2
         color: "transparent"
         visible: opacity > 0.01
-        opacity: (root.showModelPicker || root.showHistoryDrawer) ? 0 : 1
-        scale: !root.showKeysDrawer && keyBtnHover.hovered ? 1.06 : 1
+        opacity: root.showKeysDrawer ? 1 : 0
 
         // Frosted blur of underlying chat when expanded
         MultiEffect {
@@ -2099,7 +2252,7 @@ Item {
         StyledRect {
             anchors.fill: parent
             radius: keysMorphCard.radius
-            color: root.showKeysDrawer ? Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.90) : Colours.palette.m3secondaryContainer
+            color: Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.90)
             border.width: root.showKeysDrawer ? 1 : 0
             border.color: Colours.tPalette.m3outlineVariant
 
@@ -2107,45 +2260,6 @@ Item {
                 z: 4
                 radius: parent.radius
                 visible: root.showKeysDrawer
-            }
-
-            Behavior on color {
-                CAnim {}
-            }
-        }
-
-        // Closed Key Button Face
-        Item {
-            anchors.fill: parent
-            visible: opacity > 0.01
-            opacity: root.showKeysDrawer ? 0 : 1
-
-            HoverHandler {
-                id: keyBtnHover
-            }
-
-            StateLayer {
-                radius: keysMorphCard.radius
-                color: Colours.palette.m3onSecondaryContainer
-                onClicked: {
-                    root.showModelPicker = false;
-                    root.showHistoryDrawer = false;
-                    root.showKeysDrawer = true;
-                }
-            }
-
-            MaterialIcon {
-                anchors.centerIn: parent
-                anchors.verticalCenterOffset: 1
-                text: "key"
-                fontStyle: Tokens.font.icon.small
-                color: Colours.palette.m3onSecondaryContainer
-            }
-
-            Behavior on opacity {
-                Anim {
-                    type: Anim.FastEffects
-                }
             }
         }
 
@@ -2301,15 +2415,15 @@ Item {
     }
 
     // =========================================================================
-    // MORPHING CARD 3: History Button <-> Frosted Chat History Drawer
+    // MORPHING CARD 4: Frosted Chat History Drawer (morphs out of menuBtnSlot)
     // =========================================================================
     StyledClippingRect {
         id: historyMorphCard
 
-        readonly property real closedX: headerBar.x + headerRow.x + historyBtnSlot.x
-        readonly property real closedY: headerBar.y + headerRow.y + historyBtnSlot.y
-        readonly property real closedW: historyBtnSlot.width
-        readonly property real closedH: historyBtnSlot.height
+        readonly property real closedX: headerBar.x + headerRow.x + menuBtnSlot.x
+        readonly property real closedY: headerBar.y + headerRow.y + menuBtnSlot.y
+        readonly property real closedW: menuBtnSlot.width
+        readonly property real closedH: menuBtnSlot.height
         readonly property real openW: Math.min(root.width - 16, 404)
         readonly property real openX: Math.max(8, Math.min(closedX + closedW - openW, root.width - openW - 8))
         readonly property real openH: Math.min(root.height - closedY - 8, historyHeaderRow.implicitHeight + Math.min(240, Math.max(68, historyListCol.implicitHeight)) + (Tokens.padding.small + 2) * 2 + 8)
@@ -2322,8 +2436,7 @@ Item {
         radius: root.showHistoryDrawer ? Tokens.rounding.large : closedH / 2
         color: "transparent"
         visible: opacity > 0.01
-        opacity: (root.showModelPicker || root.showKeysDrawer) ? 0 : 1
-        scale: !root.showHistoryDrawer && historyBtnHover.hovered ? 1.06 : 1
+        opacity: root.showHistoryDrawer ? 1 : 0
 
         MultiEffect {
             anchors.fill: parent
@@ -2343,7 +2456,7 @@ Item {
         StyledRect {
             anchors.fill: parent
             radius: historyMorphCard.radius
-            color: root.showHistoryDrawer ? Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.90) : "transparent"
+            color: Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.90)
             border.width: root.showHistoryDrawer ? 1 : 0
             border.color: Colours.tPalette.m3outlineVariant
 
@@ -2351,44 +2464,6 @@ Item {
                 z: 4
                 radius: parent.radius
                 visible: root.showHistoryDrawer
-            }
-
-            Behavior on color {
-                CAnim {}
-            }
-        }
-
-        // Closed History Button Face
-        Item {
-            anchors.fill: parent
-            visible: opacity > 0.01
-            opacity: root.showHistoryDrawer ? 0 : 1
-
-            HoverHandler {
-                id: historyBtnHover
-            }
-
-            StateLayer {
-                radius: historyMorphCard.radius
-                color: Colours.palette.m3onSurface
-                onClicked: {
-                    root.showModelPicker = false;
-                    root.showKeysDrawer = false;
-                    root.showHistoryDrawer = true;
-                }
-            }
-
-            MaterialIcon {
-                anchors.centerIn: parent
-                text: "history"
-                fontStyle: Tokens.font.icon.small
-                color: Colours.palette.m3onSurface
-            }
-
-            Behavior on opacity {
-                Anim {
-                    type: Anim.FastEffects
-                }
             }
         }
 
@@ -2713,6 +2788,89 @@ Item {
         Behavior on scale {
             Anim {
                 type: Anim.FastSpatial
+            }
+        }
+    }
+
+    component MenuActionRow: StyledRect {
+        id: menuRowRoot
+
+        required property string icon
+        required property string label
+        property string badgeText: ""
+
+        signal triggered
+
+        Layout.fillWidth: true
+        implicitHeight: 34
+        radius: Tokens.rounding.medium
+        color: "transparent"
+        opacity: enabled ? 1 : 0.42
+
+        HoverHandler {
+            id: menuRowHover
+        }
+
+        StateLayer {
+            radius: parent.radius
+            disabled: !menuRowRoot.enabled
+            onClicked: menuRowRoot.triggered()
+        }
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 6
+            anchors.rightMargin: 8
+            spacing: 8
+
+            StyledRect {
+                Layout.preferredWidth: 24
+                Layout.preferredHeight: 24
+                radius: 7
+                color: menuRowHover.hovered && menuRowRoot.enabled ? Colours.palette.m3primaryContainer : Qt.alpha(Colours.palette.m3primary, 0.14)
+                scale: menuRowHover.hovered && menuRowRoot.enabled ? 1.06 : 1
+
+                Behavior on color {
+                    CAnim {}
+                }
+
+                Behavior on scale {
+                    Anim {
+                        type: Anim.FastSpatial
+                    }
+                }
+
+                MaterialIcon {
+                    anchors.centerIn: parent
+                    text: menuRowRoot.icon
+                    fontStyle: Tokens.font.icon.small
+                    color: menuRowHover.hovered && menuRowRoot.enabled ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3primary
+                }
+            }
+
+            StyledText {
+                Layout.fillWidth: true
+                text: menuRowRoot.label
+                font: Tokens.font.label.builders.medium.weight(Font.Medium).build()
+                color: Colours.palette.m3onSurface
+                elide: Text.ElideRight
+            }
+
+            StyledRect {
+                visible: menuRowRoot.badgeText.length > 0
+                implicitWidth: menuBadgeTxt.implicitWidth + 12
+                implicitHeight: 18
+                radius: Tokens.rounding.full
+                color: Colours.tPalette.m3surfaceContainer
+
+                StyledText {
+                    id: menuBadgeTxt
+
+                    anchors.centerIn: parent
+                    text: menuRowRoot.badgeText
+                    font: Tokens.font.label.small
+                    color: Colours.palette.m3onSurfaceVariant
+                }
             }
         }
     }

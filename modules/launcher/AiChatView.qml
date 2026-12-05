@@ -26,7 +26,6 @@ Item {
     property string pickerMode: "chat" // "chat" | "image"
 
     readonly property bool anyOverlayOpen: showModelPicker || showKeysDrawer || showHistoryDrawer || showMenuDrawer
-    property real backdropBlurAmount: anyOverlayOpen ? 0.55 : 0.0
 
     readonly property var starterPrompts: [
         {
@@ -102,12 +101,6 @@ Item {
 
     Component.onCompleted: AiChat.refreshModels()
 
-    Behavior on backdropBlurAmount {
-        Anim {
-            type: Anim.DefaultEffects
-        }
-    }
-
     Connections {
         function onMessageAppended(): void {
             Qt.callLater(root.scrollToBottom);
@@ -121,19 +114,11 @@ Item {
         target: AiChat
     }
 
-    // Blurred underlying chat layer whenever an overlay is morphed open
+    // Sharp underlying chat container (individual morphed menus sample and blur only their own region)
     Item {
         id: chatBackdropLayer
 
         anchors.fill: parent
-        layer.enabled: !GameMode.enabled && root.backdropBlurAmount > 0.01
-        layer.effect: MultiEffect {
-            autoPaddingEnabled: false
-            blurEnabled: true
-            blur: root.backdropBlurAmount
-            blurMax: 36
-            saturation: -0.15
-        }
 
         ColumnLayout {
             id: mainCol
@@ -1253,27 +1238,12 @@ Item {
         }
     }
 
-    // Soft scrim over blurred backdrop when a morph card is expanded
-    StyledRect {
-        id: overlayScrim
-
+    // Invisible outside-click catcher (no dim/blur over the rest of the launcher)
+    MouseArea {
         z: 18
         anchors.fill: parent
-        radius: Tokens.rounding.large
-        color: Colours.palette.m3scrim
-        visible: opacity > 0.01
-        opacity: root.anyOverlayOpen ? 0.28 : 0
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.closePopovers()
-        }
-
-        Behavior on opacity {
-            Anim {
-                type: Anim.DefaultEffects
-            }
-        }
+        visible: root.anyOverlayOpen
+        onClicked: root.closePopovers()
     }
 
     // =========================================================================
@@ -1354,11 +1324,11 @@ Item {
             }
         }
 
-        // Rich frosted glass surface tint
+        // Slightly translucent frosted glass surface tint
         StyledRect {
             anchors.fill: parent
             radius: modelMorphCard.radius
-            color: root.showModelPicker ? Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.90) : Colours.tPalette.m3surfaceContainerHighest
+            color: root.showModelPicker ? Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.72) : Colours.tPalette.m3surfaceContainerHighest
             border.width: root.showModelPicker ? 1 : 0
             border.color: Colours.tPalette.m3outlineVariant
 
@@ -2048,7 +2018,7 @@ Item {
         StyledRect {
             anchors.fill: parent
             radius: menuMorphCard.radius
-            color: root.showMenuDrawer ? Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.90) : Colours.tPalette.m3surfaceContainerHighest
+            color: root.showMenuDrawer ? Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.72) : Colours.tPalette.m3surfaceContainerHighest
             border.width: root.showMenuDrawer ? 1 : 0
             border.color: Colours.tPalette.m3outlineVariant
 
@@ -2338,7 +2308,7 @@ Item {
         StyledRect {
             anchors.fill: parent
             radius: keysMorphCard.radius
-            color: Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.90)
+            color: Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.72)
             border.width: root.showKeysDrawer ? 1 : 0
             border.color: Colours.tPalette.m3outlineVariant
 
@@ -2542,7 +2512,7 @@ Item {
         StyledRect {
             anchors.fill: parent
             radius: historyMorphCard.radius
-            color: Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.90)
+            color: Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.72)
             border.width: root.showHistoryDrawer ? 1 : 0
             border.color: Colours.tPalette.m3outlineVariant
 

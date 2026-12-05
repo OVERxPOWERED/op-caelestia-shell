@@ -129,7 +129,7 @@ Item {
         StyledRect {
             anchors.fill: parent
             radius: attachMorphCard.radius
-            color: attachMorphCard.open ? Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.88) : Colours.palette.m3secondaryContainer
+            color: attachMorphCard.open ? Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.72) : Colours.palette.m3secondaryContainer
             border.width: attachMorphCard.open ? 1 : 0
             border.color: Colours.tPalette.m3outlineVariant
 

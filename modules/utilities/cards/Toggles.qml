@@ -184,6 +184,15 @@ StyledRect {
                         onClicked: FocusTimer.toggle()
                     }
                 }
+                DelegateChoice {
+                    roleValue: "hotspot"
+                    delegate: Toggle {
+                        icon: Hotspot.active ? "wifi_tethering" : "wifi_tethering_off"
+                        checked: Hotspot.active
+                        enabled: !Hotspot.busy && Hotspot.available
+                        onClicked: Hotspot.toggle()
+                    }
+                }
             }
         }
     }

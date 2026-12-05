@@ -20,7 +20,8 @@ PageBase {
         nightMode: Tr.tr("Night mode"),
         wallpaper: Tr.tr("Wallpaper selector"),
         focus: Tr.tr("Focus timer"),
-        vpn: Tr.tr("VPN")
+        vpn: Tr.tr("VPN"),
+        hotspot: Tr.tr("Hotspot")
     })
 
     title: Tr.tr("Utilities")

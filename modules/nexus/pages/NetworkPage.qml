@@ -117,6 +117,50 @@ PageBase {
             }
         }
 
+        // ---- Hotspot ---------------------------------------------------------
+        ToggleRow {
+            id: hotspotToggle
+
+            Layout.topMargin: Tokens.spacing.large
+            first: true
+            text: Tr.tr("Hotspot")
+            subtext: {
+                if (!Hotspot.available)
+                    return Tr.tr("Install linux-wifi-hotspot & dnsmasq to enable");
+                if (Hotspot.starting)
+                    return Tr.tr("Starting hotspot...");
+                if (Hotspot.stopping)
+                    return Tr.tr("Stopping hotspot...");
+                if (Hotspot.active)
+                    return Hotspot.channel > 0
+                        ? Tr.tr("%1 • Active on %2 (Ch %3)").arg(Hotspot.activeSsid || Hotspot.ssid).arg(Hotspot.apInterface || "ap0").arg(Hotspot.channel)
+                        : Tr.tr("%1 • Active on %2").arg(Hotspot.activeSsid || Hotspot.ssid).arg(Hotspot.apInterface || "ap0");
+                if (Hotspot.staFrequency >= 5000 && Hotspot.staNoIr && Hotspot.band !== "5")
+                    return Tr.tr("Switch to a 2.4 GHz network to share Wi-Fi simultaneously");
+                return Hotspot.ssid ? Tr.tr("Saved: %1").arg(Hotspot.ssid) : Tr.tr("Share internet over Wi-Fi");
+            }
+            font: Tokens.font.body.medium
+            horizontalPadding: Tokens.padding.largeIncreased
+            disabled: Hotspot.busy || !Hotspot.available
+            onToggled: checked ? Hotspot.start() : Hotspot.stop()
+
+            Binding {
+                target: hotspotToggle
+                property: "checked"
+                value: Hotspot.active
+                restoreMode: Binding.RestoreBinding
+            }
+        }
+
+        RowButton {
+            last: true
+            icon: "wifi_tethering"
+            text: Tr.tr("Hotspot settings")
+            subtext: Hotspot.open ? Tr.trCtx("Open", "wifi security type") : Tr.tr("WPA2 • %1").arg(Hotspot.ssid || "—")
+            trailingIcon: "chevron_right"
+            onClicked: root.nState.openSubPage(7) // Hotspot sub-page
+        }
+
         // ---- VPN -------------------------------------------------------------
         ToggleRow {
             id: vpnToggle

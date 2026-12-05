@@ -20,6 +20,7 @@ ColumnLayout {
     property var passwordNetwork: null
     property bool showPasswordDialog: false
     property real lockedWifiAreaHeight: 0
+    property bool showHotspotPassword: false
 
     readonly property var availableEthernetDevices: [...Nmcli.ethernetDevices].filter(d => d.connected || d.state !== "unavailable").sort((a, b) => {
         if (a.connected !== b.connected)
@@ -420,6 +421,111 @@ ColumnLayout {
             implicitSize: parent.implicitHeight - Tokens.padding.large
             running: Nmcli.scanning
         }
+    }
+
+    Rectangle {
+        Layout.fillWidth: true
+        Layout.topMargin: Tokens.spacing.small
+        Layout.rightMargin: Tokens.padding.extraSmall
+        implicitHeight: 1
+        color: Colours.palette.m3outlineVariant
+        opacity: 0.4
+    }
+
+    // Hotspot section
+    StyledText {
+        Layout.topMargin: Tokens.spacing.extraSmall
+        Layout.rightMargin: Tokens.padding.extraSmall
+        text: Tr.tr("Hotspot")
+        font: Tokens.font.body.builders.medium.weight(Font.Medium).build()
+    }
+
+    Toggle {
+        id: hotspotPopoutToggle
+
+        label: Hotspot.active ? (Hotspot.activeSsid || Hotspot.ssid) : Tr.trCtx("Enabled", "toggle label")
+        toggle.enabled: !Hotspot.busy && Hotspot.available
+        toggle.onToggled: checked ? Hotspot.start() : Hotspot.stop()
+
+        Binding {
+            target: hotspotPopoutToggle.toggle
+            property: "checked"
+            value: Hotspot.active
+            restoreMode: Binding.RestoreBinding
+        }
+    }
+
+    RowLayout {
+        visible: Hotspot.active && !Hotspot.open
+        Layout.fillWidth: true
+        Layout.rightMargin: Tokens.padding.extraSmall
+        spacing: Tokens.spacing.small
+
+        MaterialIcon {
+            text: "key"
+            fontStyle: Tokens.font.icon.small
+            color: Colours.palette.m3onSurfaceVariant
+        }
+
+        StyledText {
+            Layout.fillWidth: true
+            text: root.showHotspotPassword ? Hotspot.password : "••••••••••••"
+            font: Tokens.font.body.small
+            color: Colours.palette.m3onSurfaceVariant
+            elide: Text.ElideRight
+        }
+
+        StyledRect {
+            implicitWidth: implicitHeight
+            implicitHeight: hotspotEyeIcon.implicitHeight + Tokens.padding.extraSmall
+            radius: Tokens.rounding.full
+            color: "transparent"
+
+            StateLayer {
+                color: Colours.palette.m3onSurface
+                onClicked: root.showHotspotPassword = !root.showHotspotPassword
+            }
+
+            MaterialIcon {
+                id: hotspotEyeIcon
+
+                anchors.centerIn: parent
+                text: root.showHotspotPassword ? "visibility_off" : "visibility"
+                fontStyle: Tokens.font.icon.small
+                color: Colours.palette.m3onSurfaceVariant
+            }
+        }
+
+        StyledRect {
+            implicitWidth: implicitHeight
+            implicitHeight: hotspotCopyIcon.implicitHeight + Tokens.padding.extraSmall
+            radius: Tokens.rounding.full
+            color: "transparent"
+
+            StateLayer {
+                color: Colours.palette.m3onSurface
+                onClicked: Hotspot.copyPassword()
+            }
+
+            MaterialIcon {
+                id: hotspotCopyIcon
+
+                anchors.centerIn: parent
+                text: "content_copy"
+                fontStyle: Tokens.font.icon.small
+                color: Colours.palette.m3onSurfaceVariant
+            }
+        }
+    }
+
+    StyledText {
+        visible: !Hotspot.active && Hotspot.lastError.length > 0
+        Layout.fillWidth: true
+        Layout.rightMargin: Tokens.padding.extraSmall
+        text: Hotspot.lastError
+        color: Colours.palette.m3error
+        font: Tokens.font.label.small
+        wrapMode: Text.WordWrap
     }
 
     Connections {

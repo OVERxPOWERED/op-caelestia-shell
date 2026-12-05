@@ -2116,52 +2116,138 @@ Item {
                 }
             }
 
-            MenuActionRow {
-                icon: "edit_square"
-                label: Tr.tr("New chat")
-                onTriggered: {
-                    root.showMenuDrawer = false;
-                    AiChat.newChat();
-                    root.composer.forceActiveFocus();
-                }
-            }
+            Repeater {
+                model: [
+                    {
+                        id: "new",
+                        icon: "edit_square",
+                        label: Tr.tr("New chat"),
+                        badge: "",
+                        enabled: true
+                    },
+                    {
+                        id: "history",
+                        icon: "history",
+                        label: Tr.tr("Chat history"),
+                        badge: AiChat.chats.length > 0 ? `${AiChat.chats.length}` : "",
+                        enabled: true
+                    },
+                    {
+                        id: "clear",
+                        icon: "delete_sweep",
+                        label: Tr.tr("Clear chat"),
+                        badge: "",
+                        enabled: AiChat.messages.length > 0 || AiChat.attachments.length > 0
+                    },
+                    {
+                        id: "keys",
+                        icon: "key",
+                        label: Tr.tr("Cloud API keys"),
+                        badge: "",
+                        enabled: true
+                    },
+                    {
+                        id: "settings",
+                        icon: "tune",
+                        label: Tr.tr("AI & automation settings"),
+                        badge: "",
+                        enabled: true
+                    }
+                ]
 
-            MenuActionRow {
-                icon: "history"
-                label: Tr.tr("Chat history")
-                badgeText: AiChat.chats.length > 0 ? `${AiChat.chats.length}` : ""
-                onTriggered: {
-                    root.showMenuDrawer = false;
-                    root.showHistoryDrawer = true;
-                }
-            }
+                StyledRect {
+                    id: menuRowItem
 
-            MenuActionRow {
-                icon: "delete_sweep"
-                label: Tr.tr("Clear chat")
-                enabled: AiChat.messages.length > 0 || AiChat.attachments.length > 0
-                onTriggered: {
-                    root.showMenuDrawer = false;
-                    AiChat.clearChat();
-                    root.composer.forceActiveFocus();
-                }
-            }
+                    required property var modelData
 
-            MenuActionRow {
-                icon: "key"
-                label: Tr.tr("Cloud API keys")
-                onTriggered: {
-                    root.showMenuDrawer = false;
-                    root.showKeysDrawer = true;
-                }
-            }
+                    Layout.fillWidth: true
+                    implicitHeight: 34
+                    radius: Tokens.rounding.medium
+                    color: "transparent"
+                    opacity: modelData.enabled ? 1 : 0.42
 
-            MenuActionRow {
-                icon: "tune"
-                label: Tr.tr("AI & automation settings")
-                onTriggered: {
-                    root.showMenuDrawer = false;
-                    root.openNexusAiSettings();
+                    HoverHandler {
+                        id: menuRowHover
+                    }
+
+                    StateLayer {
+                        radius: parent.radius
+                        disabled: !menuRowItem.modelData.enabled
+                        onClicked: {
+                            root.showMenuDrawer = false;
+                            const actionId = menuRowItem.modelData.id;
+                            if (actionId === "new") {
+                                AiChat.newChat();
+                                root.composer.forceActiveFocus();
+                            } else if (actionId === "history") {
+                                root.showHistoryDrawer = true;
+                            } else if (actionId === "clear") {
+                                AiChat.clearChat();
+                                root.composer.forceActiveFocus();
+                            } else if (actionId === "keys") {
+                                root.showKeysDrawer = true;
+                            } else if (actionId === "settings") {
+                                root.openNexusAiSettings();
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 6
+                        anchors.rightMargin: 8
+                        spacing: 8
+
+                        StyledRect {
+                            Layout.preferredWidth: 24
+                            Layout.preferredHeight: 24
+                            radius: 7
+                            color: menuRowHover.hovered && menuRowItem.modelData.enabled ? Colours.palette.m3primaryContainer : Qt.alpha(Colours.palette.m3primary, 0.14)
+                            scale: menuRowHover.hovered && menuRowItem.modelData.enabled ? 1.06 : 1
+
+                            Behavior on color {
+                                CAnim {}
+                            }
+
+                            Behavior on scale {
+                                Anim {
+                                    type: Anim.FastSpatial
+                                }
+                            }
+
+                            MaterialIcon {
+                                anchors.centerIn: parent
+                                text: menuRowItem.modelData.icon
+                                fontStyle: Tokens.font.icon.small
+                                color: menuRowHover.hovered && menuRowItem.modelData.enabled ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3primary
+                            }
+                        }
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: menuRowItem.modelData.label
+                            font: Tokens.font.label.builders.medium.weight(Font.Medium).build()
+                            color: Colours.palette.m3onSurface
+                            elide: Text.ElideRight
+                        }
+
+                        StyledRect {
+                            visible: menuRowItem.modelData.badge.length > 0
+                            implicitWidth: menuBadgeTxt.implicitWidth + 12
+                            implicitHeight: 18
+                            radius: Tokens.rounding.full
+                            color: Colours.tPalette.m3surfaceContainer
+
+                            StyledText {
+                                id: menuBadgeTxt
+
+                                anchors.centerIn: parent
+                                text: menuRowItem.modelData.badge
+                                font: Tokens.font.label.small
+                                color: Colours.palette.m3onSurfaceVariant
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -2788,89 +2874,6 @@ Item {
         Behavior on scale {
             Anim {
                 type: Anim.FastSpatial
-            }
-        }
-    }
-
-    component MenuActionRow: StyledRect {
-        id: menuRowRoot
-
-        required property string icon
-        required property string label
-        property string badgeText: ""
-
-        signal triggered
-
-        Layout.fillWidth: true
-        implicitHeight: 34
-        radius: Tokens.rounding.medium
-        color: "transparent"
-        opacity: enabled ? 1 : 0.42
-
-        HoverHandler {
-            id: menuRowHover
-        }
-
-        StateLayer {
-            radius: parent.radius
-            disabled: !menuRowRoot.enabled
-            onClicked: menuRowRoot.triggered()
-        }
-
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 6
-            anchors.rightMargin: 8
-            spacing: 8
-
-            StyledRect {
-                Layout.preferredWidth: 24
-                Layout.preferredHeight: 24
-                radius: 7
-                color: menuRowHover.hovered && menuRowRoot.enabled ? Colours.palette.m3primaryContainer : Qt.alpha(Colours.palette.m3primary, 0.14)
-                scale: menuRowHover.hovered && menuRowRoot.enabled ? 1.06 : 1
-
-                Behavior on color {
-                    CAnim {}
-                }
-
-                Behavior on scale {
-                    Anim {
-                        type: Anim.FastSpatial
-                    }
-                }
-
-                MaterialIcon {
-                    anchors.centerIn: parent
-                    text: menuRowRoot.icon
-                    fontStyle: Tokens.font.icon.small
-                    color: menuRowHover.hovered && menuRowRoot.enabled ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3primary
-                }
-            }
-
-            StyledText {
-                Layout.fillWidth: true
-                text: menuRowRoot.label
-                font: Tokens.font.label.builders.medium.weight(Font.Medium).build()
-                color: Colours.palette.m3onSurface
-                elide: Text.ElideRight
-            }
-
-            StyledRect {
-                visible: menuRowRoot.badgeText.length > 0
-                implicitWidth: menuBadgeTxt.implicitWidth + 12
-                implicitHeight: 18
-                radius: Tokens.rounding.full
-                color: Colours.tPalette.m3surfaceContainer
-
-                StyledText {
-                    id: menuBadgeTxt
-
-                    anchors.centerIn: parent
-                    text: menuRowRoot.badgeText
-                    font: Tokens.font.label.small
-                    color: Colours.palette.m3onSurfaceVariant
-                }
             }
         }
     }

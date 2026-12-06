@@ -436,7 +436,6 @@ Item {
                             root.focusActiveInput();
                         } else {
                             search.text = "";
-                            aiComposer.text = "";
                         }
                     }
 

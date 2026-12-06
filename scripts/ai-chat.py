@@ -71,7 +71,7 @@ SYSTEM_PROMPT = (
     "to inspect state, switch workspaces, focus/move windows, launch apps, open terminals, adjust volume/brightness/media, "
     "control Caelestia shell, watch terminal builds, create PDF/Markdown/HTML documents, generate visual cards/images, or run shell commands.\n"
     "Guidelines:\n"
-    "- To open terminal windows (optionally on a workspace, in a directory, or running commands), ALWAYS use `open_terminal` instead of typing cd commands blindly.\n"
+    "- To open terminal windows OR interactive terminal apps (nvim, vim, nano, helix, btop, htop, yazi, lazygit, ranger, ssh), ALWAYS use `open_terminal` (e.g. working_dir='~/path', command='nvim .') instead of `launch_app`.\n"
     "- To interact with an existing window, first call `focus_window`, then `type_text(..., press_enter=true)` or `press_hotkey`.\n"
     "- Prefer deterministic tools (Hyprland IPC, shell_control, wpctl/brightnessctl) over synthetic mouse clicks.\n"
     "- Use `inspect_screen` only when visual UI inspection is actually needed.\n"
@@ -303,7 +303,18 @@ def inspect_path(file_path: str) -> dict[str, Any]:
     }
 
 
-def cmd_clipboard_attach() -> int:
+def _uri_to_local_path(uri: str) -> Path | None:
+    import urllib.parse
+
+    u = uri.strip()
+    if not u.startswith("file://"):
+        return None
+    parsed = urllib.parse.urlparse(u)
+    p = Path(urllib.parse.unquote(parsed.path))
+    return p if p.is_file() else None
+
+
+def cmd_clipboard_attach(image_only: bool = False) -> int:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     ts = int(time.time() * 1000)
 
@@ -317,10 +328,19 @@ def cmd_clipboard_attach() -> int:
         )
         mime_types = [line.strip() for line in types_proc.stdout.splitlines() if line.strip()]
     except Exception as exc:
+        if image_only:
+            emit({"ok": True, "hasImage": False})
+            return 0
         emit({"ok": False, "error": f"wl-paste unavailable: {exc}"})
         return 1
 
-    for img_mime, ext in (("image/png", ".png"), ("image/jpeg", ".jpg"), ("image/webp", ".webp")):
+    for img_mime, ext in (
+        ("image/png", ".png"),
+        ("image/jpeg", ".jpg"),
+        ("image/webp", ".webp"),
+        ("image/bmp", ".bmp"),
+        ("image/gif", ".gif"),
+    ):
         if img_mime in mime_types:
             out_path = CACHE_DIR / f"clip-{ts}{ext}"
             res = subprocess.run(["wl-paste", "--type", img_mime], capture_output=True, timeout=3, check=False)
@@ -328,8 +348,24 @@ def cmd_clipboard_attach() -> int:
                 out_path.write_bytes(res.stdout)
                 info = inspect_path(str(out_path))
                 info["name"] = f"clipboard{ext}"
+                info["hasImage"] = True
                 emit(info)
                 return 0
+
+    if "text/uri-list" in mime_types:
+        uri_res = subprocess.run(["wl-paste", "--type", "text/uri-list"], capture_output=True, text=True, timeout=2, check=False)
+        for line in (uri_res.stdout or "").splitlines():
+            p = _uri_to_local_path(line)
+            if p and (not image_only or p.suffix.lower() in IMAGE_EXTS):
+                info = inspect_path(str(p))
+                if info.get("ok"):
+                    info["hasImage"] = info.get("kind") == "image"
+                    emit(info)
+                    return 0
+
+    if image_only:
+        emit({"ok": True, "hasImage": False})
+        return 0
 
     res = subprocess.run(["wl-paste", "--no-newline"], capture_output=True, text=True, timeout=2, check=False)
     text = res.stdout or ""
@@ -346,22 +382,34 @@ def cmd_clipboard_attach() -> int:
 
 
 def cmd_capture(mode: str) -> int:
+    if not shutil.which("grim"):
+        emit({"ok": False, "error": "grim not found on PATH"})
+        return 1
+    if mode == "area" and not shutil.which("slurp"):
+        emit({"ok": False, "error": "slurp not found on PATH"})
+        return 1
+
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     ts = int(time.time() * 1000)
     out_path = CACHE_DIR / f"capture-{ts}.png"
 
-    if mode == "area":
-        slurp = subprocess.run(["slurp"], capture_output=True, text=True, check=False)
-        geom = slurp.stdout.strip()
-        if slurp.returncode != 0 or not geom:
-            emit({"ok": False, "error": "Region selection cancelled"})
-            return 0
-        res = subprocess.run(["grim", "-g", geom, str(out_path)], capture_output=True, text=True, check=False)
-    else:
-        res = subprocess.run(["grim", str(out_path)], capture_output=True, text=True, check=False)
+    try:
+        if mode == "area":
+            slurp = subprocess.run(["slurp"], capture_output=True, text=True, timeout=60, check=False)
+            geom = slurp.stdout.strip()
+            if slurp.returncode != 0 or not geom:
+                err = slurp.stderr.strip()
+                emit({"ok": False, "error": f"Region capture failed: {err}" if err else "Region selection cancelled"})
+                return 0
+            res = subprocess.run(["grim", "-g", geom, str(out_path)], capture_output=True, text=True, timeout=15, check=False)
+        else:
+            res = subprocess.run(["grim", str(out_path)], capture_output=True, text=True, timeout=15, check=False)
+    except subprocess.TimeoutExpired:
+        emit({"ok": False, "error": "Screen capture timed out"})
+        return 1
 
     if res.returncode != 0 or not out_path.is_file():
-        emit({"ok": False, "error": f"Screenshot failed: {res.stderr.strip()}"})
+        emit({"ok": False, "error": f"Screenshot failed: {res.stderr.strip() or f'exit {res.returncode}'}"})
         return 1
 
     info = inspect_path(str(out_path))
@@ -1091,7 +1139,9 @@ def main() -> int:
         emit(inspect_path(sys.argv[2]))
         return 0
     if cmd == "clipboard-attach":
-        return cmd_clipboard_attach()
+        return cmd_clipboard_attach(image_only=False)
+    if cmd == "clipboard-paste":
+        return cmd_clipboard_attach(image_only=True)
     if cmd == "capture-screen":
         return cmd_capture("fullscreen")
     if cmd == "capture-area":

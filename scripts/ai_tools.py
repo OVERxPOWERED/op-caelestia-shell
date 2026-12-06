@@ -400,7 +400,7 @@ def get_tool_definitions() -> list[dict[str, Any]]:
             "type": "function",
             "function": {
                 "name": "launch_app",
-                "description": "Launch any desktop app or binary, optionally pinned to a workspace.",
+                "description": "Launch a desktop GUI app or binary, optionally pinned to a workspace. Note: for terminal/TUI programs (nvim, vim, btop, yazi, lazygit, etc.), prefer open_terminal.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -1325,6 +1325,57 @@ def _watch_terminal_task(args: dict[str, Any]) -> dict[str, Any]:
     return {"success": True, "message": f"Watching '{task_name}' (PID {target_pid}); will notify on completion."}
 
 
+TUI_TERMINAL_APPS = {
+    "nvim", "vim", "vi", "nano", "hx", "helix", "micro", "emacs",
+    "htop", "btop", "top", "yazi", "ranger", "lf", "nnn", "mc",
+    "lazygit", "gitui", "lazydocker", "ncdu", "tig", "tmux", "ssh",
+}
+
+
+def _expand_tilde_in_cmd(cmd_str: str) -> str:
+    home_str = str(Path.home())
+    return re.sub(r"""(^|[\s'"])~/""", lambda m: f"{m.group(1)}{home_str}/", cmd_str)
+
+
+def _open_terminal_impl(
+    ws: Any,
+    wdir: str,
+    term_cmd: str,
+    title: str,
+    silent: bool,
+) -> dict[str, Any]:
+    import shlex
+
+    if not shutil.which("foot"):
+        return {"success": False, "error": "Terminal 'foot' not found on PATH."}
+
+    parts = ["foot"]
+    if title:
+        parts.extend(["-T", shlex.quote(title)])
+    if wdir:
+        expanded_dir = Path(wdir).expanduser()
+        if not expanded_dir.is_dir():
+            return {"success": False, "error": f"Working directory does not exist: {expanded_dir}"}
+        parts.extend(["-D", shlex.quote(str(expanded_dir))])
+    if term_cmd:
+        expanded_cmd = _expand_tilde_in_cmd(term_cmd.strip())
+        shell_bin = os.environ.get("SHELL", "/bin/bash")
+        inner = f"{expanded_cmd}; exec {shlex.quote(shell_bin)}"
+        parts.extend(["bash", "-lc", shlex.quote(inner)])
+    full_cmd = " ".join(parts)
+    if ws is not None and str(ws).strip():
+        flag = " silent" if silent else ""
+        full_cmd = f"[workspace {str(ws).strip()}{flag}] {full_cmd}"
+    ok, out = _hypr_dispatch(f"hl.dsp.exec_cmd({_lua_quote(full_cmd)})", f"exec {full_cmd}")
+    if not ok:
+        return {"success": False, "error": f"Failed to open terminal: {out}"}
+    return {
+        "success": True,
+        "message": "Opened terminal" + (f" ({title})" if title else "") + (f" in {wdir}" if wdir else "") + (f" on workspace {ws}" if ws else ""),
+        "output": out,
+    }
+
+
 def execute_tool(name: str, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
     ring = TOOL_RINGS.get(name, 3)
     try:
@@ -1453,57 +1504,37 @@ def execute_tool(name: str, args: dict[str, Any], ctx: dict[str, Any]) -> dict[s
             if not exe_ok:
                 return {"success": False, "error": exe_info}
 
+            # Interactive TUI programs die without a PTY if dispatched raw; auto-wrap in foot
+            if Path(exe_info).name.lower() in TUI_TERMINAL_APPS:
+                return _open_terminal_impl(ws, wdir, app, Path(exe_info).name, silent)
+
+            app_expanded = _expand_tilde_in_cmd(app)
             if wdir:
                 expanded_dir = Path(wdir).expanduser()
                 if not expanded_dir.is_dir():
                     return {"success": False, "error": f"Working directory does not exist: {expanded_dir}"}
                 expanded = str(expanded_dir)
-                if exe_info in {"foot", "footclient", "kitty", "alacritty"}:
-                    app = f"{app} -D {shlex.quote(expanded)}"
+                if Path(exe_info).name in {"foot", "footclient", "kitty", "alacritty"}:
+                    app_expanded = f"{app_expanded} -D {shlex.quote(expanded)}"
                 else:
-                    app = f"bash -lc {shlex.quote(f'cd {shlex.quote(expanded)} && exec {app}')}"
+                    app_expanded = f"bash -lc {shlex.quote(f'cd {shlex.quote(expanded)} && exec {app_expanded}')}"
             if ws is not None and str(ws).strip():
                 flag = " silent" if silent else ""
-                cmd = f"[workspace {str(ws).strip()}{flag}] {app}"
+                cmd = f"[workspace {str(ws).strip()}{flag}] {app_expanded}"
             else:
-                cmd = app
+                cmd = app_expanded
             ok, out = _hypr_dispatch(f"hl.dsp.exec_cmd({_lua_quote(cmd)})", f"exec {cmd}")
             if not ok:
                 return {"success": False, "error": f"Failed to launch '{app}': {out}"}
             return {"success": True, "message": f"Launched {app}" + (f" on workspace {ws}" if ws else ""), "output": out}
 
         if name == "open_terminal":
-            import shlex
-
-            if not shutil.which("foot"):
-                return {"success": False, "error": "Terminal 'foot' not found on PATH."}
-
             ws = args.get("workspace_id")
             wdir = str(args.get("working_dir", "") or "").strip()
             term_cmd = str(args.get("command", "") or "").strip()
             title = str(args.get("title", "") or "").strip()
             silent = bool(args.get("silent", False))
-
-            parts = ["foot"]
-            if title:
-                parts.extend(["-T", shlex.quote(title)])
-            if wdir:
-                expanded_dir = Path(wdir).expanduser()
-                if not expanded_dir.is_dir():
-                    return {"success": False, "error": f"Working directory does not exist: {expanded_dir}"}
-                parts.extend(["-D", shlex.quote(str(expanded_dir))])
-            if term_cmd:
-                shell_bin = os.environ.get("SHELL", "/bin/bash")
-                inner = f"{term_cmd}; exec {shlex.quote(shell_bin)}"
-                parts.extend(["bash", "-lc", shlex.quote(inner)])
-            full_cmd = " ".join(parts)
-            if ws is not None and str(ws).strip():
-                flag = " silent" if silent else ""
-                full_cmd = f"[workspace {str(ws).strip()}{flag}] {full_cmd}"
-            ok, out = _hypr_dispatch(f"hl.dsp.exec_cmd({_lua_quote(full_cmd)})", f"exec {full_cmd}")
-            if not ok:
-                return {"success": False, "error": f"Failed to open terminal: {out}"}
-            return {"success": True, "message": f"Opened terminal" + (f" in {wdir}" if wdir else "") + (f" on workspace {ws}" if ws else ""), "output": out}
+            return _open_terminal_impl(ws, wdir, term_cmd, title, silent)
 
         if name == "set_volume":
             if not shutil.which("wpctl"):

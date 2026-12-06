@@ -39,7 +39,6 @@ Item {
         showAttachMenu = false;
         screenState.launcherAiMode = !screenState.launcherAiMode;
         search.text = "";
-        aiComposer.text = "";
         Qt.callLater(root.focusActiveInput);
     }
 
@@ -49,6 +48,7 @@ Item {
         if (!prompt && AiChat.attachments.length === 0)
             return;
         aiComposer.text = "";
+        AiChat.currentDraft = "";
         AiChat.send(prompt);
     }
 
@@ -217,8 +217,7 @@ Item {
                 label: Tr.tr("Capture full screen")
                 onTriggered: {
                     root.showAttachMenu = false;
-                    AiChat.captureScreen();
-                    root.focusActiveInput();
+                    AiChat.captureScreen(root.screenState);
                 }
             }
 
@@ -227,8 +226,7 @@ Item {
                 label: Tr.tr("Capture screen region")
                 onTriggered: {
                     root.showAttachMenu = false;
-                    root.screenState.freezeFocus = true;
-                    regionCaptureTimer.start();
+                    AiChat.captureArea(root.screenState);
                 }
             }
         }
@@ -569,11 +567,26 @@ Item {
 
                         onCursorRectangleChanged: aiFlick.ensureCursorVisible()
                         onTextChanged: {
+                            AiChat.currentDraft = text;
                             if (!root._settingAiHistory)
                                 AiChat.resetHistoryCursor();
                         }
 
+                        Component.onCompleted: {
+                            if (AiChat.currentDraft && !text) {
+                                root._settingAiHistory = true;
+                                text = AiChat.currentDraft;
+                                cursorPosition = text.length;
+                                root._settingAiHistory = false;
+                            }
+                        }
+
                         Keys.onPressed: event => {
+                            if (event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier) && !(event.modifiers & Qt.ShiftModifier)) {
+                                event.accepted = true;
+                                AiChat.pasteSmart(() => aiComposer.paste());
+                                return;
+                            }
                             if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                                 if (event.modifiers & Qt.ShiftModifier) {
                                     aiComposer.insert(aiComposer.cursorPosition, "\n");
@@ -656,6 +669,7 @@ Item {
                     scale: enabled ? 1 : 0.75
                     onClicked: {
                         aiComposer.text = "";
+                        AiChat.currentDraft = "";
                         AiChat.resetHistoryCursor();
                         aiComposer.forceActiveFocus();
                     }
@@ -778,18 +792,6 @@ Item {
             text: root.aiMode ? Tr.tr("Apps") : Tr.tr("AI")
             radius: Tokens.rounding.full
             onClicked: root.toggleAiMode()
-        }
-    }
-
-    Timer {
-        id: regionCaptureTimer
-
-        interval: 120
-        repeat: false
-        onTriggered: {
-            AiChat.captureArea();
-            root.screenState.freezeFocus = false;
-            root.focusActiveInput();
         }
     }
 

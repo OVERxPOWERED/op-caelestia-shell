@@ -83,11 +83,16 @@ Singleton {
     property string activeChatId: ""
     // Pending composer attachments: [{ id, kind, name, path, sizeLabel, preview }]
     property var attachments: []
-    // Sent prompt history for Up/Down arrow key traversal
+    // Sent prompt history for Up/Down arrow key traversal & persistent unsent composer draft
     property var promptHistory: []
     property int historyIndex: -1
     property string draftPrompt: ""
+    property string currentDraft: ""
     property string statusNotice: ""
+    property bool capturing: false
+    property var _captureScreenState: null
+    property string _pendingCaptureMode: ""
+    property var _textPasteFallback: null
 
     readonly property string scriptPath: `${Quickshell.shellDir}/scripts/ai-chat.py`
     readonly property string model: {
@@ -312,18 +317,59 @@ Singleton {
             clipboardProc.running = true;
     }
 
-    function captureScreen(): void {
-        if (captureProc.running)
-            return;
-        captureProc.command = ["python3", "-u", scriptPath, "capture-screen"];
-        captureProc.running = true;
+    function pasteSmart(textPasteCallback): void {
+        _textPasteFallback = textPasteCallback || null;
+        if (pasteCheckProc.running)
+            pasteCheckProc.running = false;
+        pasteCheckProc.running = true;
     }
 
-    function captureArea(): void {
+    function startCapture(mode: string, screenState = null): void {
         if (captureProc.running)
-            return;
-        captureProc.command = ["python3", "-u", scriptPath, "capture-area"];
-        captureProc.running = true;
+            captureProc.running = false;
+        captureDelayTimer.stop();
+        _pendingCaptureMode = mode;
+        _captureScreenState = screenState;
+        capturing = true;
+        if (screenState) {
+            screenState.freezeFocus = true;
+            screenState.launcher = false;
+            captureDelayTimer.start();
+        } else {
+            captureProc.command = ["python3", "-u", scriptPath, mode === "area" ? "capture-area" : "capture-screen"];
+            captureProc.running = true;
+        }
+    }
+
+    function captureScreen(screenState = null): void {
+        startCapture("fullscreen", screenState);
+    }
+
+    function captureArea(screenState = null): void {
+        startCapture("area", screenState);
+    }
+
+    function _appendAttachment(res: var, fallbackKind: string, fallbackName: string): void {
+        root.attachments = [...root.attachments, {
+            id: `att-${Date.now()}-${Math.random()}`,
+            kind: res.kind || fallbackKind,
+            name: res.name || fallbackName,
+            path: res.path || "",
+            sizeLabel: res.sizeLabel || "",
+            preview: res.preview || ""
+        }];
+        root.statusNotice = "";
+    }
+
+    function finishCapture(): void {
+        const st = root._captureScreenState;
+        root._captureScreenState = null;
+        root.capturing = false;
+        if (st) {
+            st.freezeFocus = false;
+            st.launcher = true;
+            st.launcherAiMode = true;
+        }
     }
 
     function removeAttachment(attId: string): void {
@@ -430,16 +476,22 @@ Singleton {
         saveChatsStore();
     }
 
-    function newChat(): void {
-        stop();
-        if (messages.length > 0)
-            syncActiveChat();
-        activeChatId = "";
+    function _resetActiveSessionState(clearId: bool): void {
+        if (clearId)
+            activeChatId = "";
         messages = [];
         attachments = [];
         historyIndex = -1;
         draftPrompt = "";
+        currentDraft = "";
         statusNotice = "";
+    }
+
+    function newChat(): void {
+        stop();
+        if (messages.length > 0)
+            syncActiveChat();
+        _resetActiveSessionState(true);
     }
 
     function loadChat(chatId: string): void {
@@ -474,11 +526,7 @@ Singleton {
         }
         if (chatId === activeChatId) {
             stop();
-            messages = [];
-            attachments = [];
-            historyIndex = -1;
-            draftPrompt = "";
-            statusNotice = "";
+            _resetActiveSessionState(false);
         }
     }
 
@@ -489,12 +537,7 @@ Singleton {
         saveChatsStore();
         if (chatId === activeChatId) {
             stop();
-            activeChatId = "";
-            messages = [];
-            attachments = [];
-            historyIndex = -1;
-            draftPrompt = "";
-            statusNotice = "";
+            _resetActiveSessionState(true);
         }
     }
 
@@ -502,12 +545,7 @@ Singleton {
         stop();
         chats = [];
         saveChatsStore();
-        activeChatId = "";
-        messages = [];
-        attachments = [];
-        historyIndex = -1;
-        draftPrompt = "";
-        statusNotice = "";
+        _resetActiveSessionState(true);
     }
 
     function clearChat(): void {
@@ -516,11 +554,7 @@ Singleton {
             return;
         }
         stop();
-        messages = [];
-        attachments = [];
-        historyIndex = -1;
-        draftPrompt = "";
-        statusNotice = "";
+        _resetActiveSessionState(false);
     }
 
     function resetHistoryCursor(): void {
@@ -1025,26 +1059,66 @@ Singleton {
     }
 
     Process {
+        id: pasteCheckProc
+
+        command: ["python3", "-u", root.scriptPath, "clipboard-paste"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let handled = false;
+                try {
+                    const res = JSON.parse(text.trim() || "{}");
+                    if (res.ok && res.path) {
+                        root._appendAttachment(res, "image", "clipboard.png");
+                        handled = true;
+                    }
+                } catch (e) {
+                    console.warn("AiChat pasteCheck parse error:", e);
+                }
+                if (!handled && root._textPasteFallback)
+                    root._textPasteFallback();
+                root._textPasteFallback = null;
+            }
+        }
+    }
+
+    Timer {
+        id: captureDelayTimer
+
+        interval: 280
+        repeat: false
+        onTriggered: {
+            const cmd = root._pendingCaptureMode === "area" ? "capture-area" : "capture-screen";
+            captureProc.command = ["python3", "-u", root.scriptPath, cmd];
+            captureProc.running = true;
+        }
+    }
+
+    Process {
         id: captureProc
 
         stdout: StdioCollector {
             onStreamFinished: {
+                let attachedOk = false;
+                let errMsg = "";
                 try {
                     const res = JSON.parse(text.trim() || "{}");
                     if (res.ok) {
-                        root.attachments = [...root.attachments, {
-                            id: `att-${Date.now()}-${Math.random()}`,
-                            kind: res.kind || "image",
-                            name: res.name || "screenshot.png",
-                            path: res.path || "",
-                            sizeLabel: res.sizeLabel || "",
-                            preview: res.preview || ""
-                        }];
-                        root.statusNotice = "";
+                        root._appendAttachment(res, "image", "screenshot.png");
+                        attachedOk = true;
                     } else if (res.error) {
+                        errMsg = res.error;
                         root.statusNotice = res.error;
                     }
-                } catch (e) {}
+                } catch (e) {
+                    errMsg = `Capture failed: ${e}`;
+                    root.statusNotice = errMsg;
+                }
+                if (attachedOk)
+                    Toaster.toast("Screenshot Attached", "Ready to analyze in AI chat", "screenshot_monitor", Toast.Success);
+                else if (errMsg && errMsg !== "Region selection cancelled")
+                    Toaster.toast("Capture Failed", errMsg, "error", Toast.Error);
+
+                root.finishCapture();
             }
         }
     }

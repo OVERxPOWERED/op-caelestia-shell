@@ -30,7 +30,7 @@ SelectRow {
     Variants {
         id: items
 
-        model: [0.8, 0.85, 0.9, 1, 1.1, 1.25, 1.5]
+        model: [0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 1, 1.1, 1.25, 1.5]
 
         MenuItem {
             required property real modelData

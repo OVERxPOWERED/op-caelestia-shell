@@ -52,6 +52,17 @@ Item {
         AiChat.send(prompt);
     }
 
+    function openAiNewChat(initialPrompt: string): void {
+        showAttachMenu = false;
+        aiComposer.text = "";
+        AiChat.newChat();
+        screenState.launcherAiMode = true;
+        if (initialPrompt)
+            AiChat.send(initialPrompt);
+        else
+            Qt.callLater(root.focusActiveInput);
+    }
+
     onAiModeChanged: Qt.callLater(root.focusActiveInput)
 
     implicitWidth: listWrapper.width + padding * 2
@@ -342,10 +353,20 @@ Item {
                 topPadding: Math.round((Tokens.padding.medium + Tokens.padding.large) / 2)
                 bottomPadding: Math.round((Tokens.padding.medium + Tokens.padding.large) / 2)
 
-                placeholderText: Tr.tr("Type \"%1\" for commands").arg(GlobalConfig.launcher.actionPrefix)
+                placeholderText: Tr.tr("\"%1\" commands · \"%2\" calc · \"%3\" ask AI").arg(GlobalConfig.launcher.actionPrefix).arg(GlobalConfig.launcher.calcPrefix).arg(GlobalConfig.launcher.aiPrefix)
 
                 onAccepted: {
                     const prefix = GlobalConfig.launcher.actionPrefix;
+                    const calcPrefix = GlobalConfig.launcher.calcPrefix;
+                    const aiPrefix = GlobalConfig.launcher.aiPrefix;
+
+                    if (aiPrefix && text.startsWith(aiPrefix)) {
+                        const initialPrompt = text.slice(aiPrefix.length).trim();
+                        text = "";
+                        root.openAiNewChat(initialPrompt);
+                        return;
+                    }
+
                     if (text.trim() === `${prefix}ai` || text.startsWith(`${prefix}ai `)) {
                         const initialPrompt = text.slice(prefix.length + 2).trim();
                         text = "";
@@ -362,11 +383,11 @@ Item {
                                 Wallpapers.previewColourLock = true;
                             Wallpapers.setWallpaper(currentItem.modelData.path);
                             root.screenState.launcher = false;
-                        } else if (text.startsWith(prefix)) {
-                            if (text.startsWith(`${prefix}calc `))
+                        } else if ((calcPrefix && text.startsWith(calcPrefix)) || text.startsWith(`${prefix}calc `)) {
+                            if (typeof currentItem.onClicked === "function")
                                 currentItem.onClicked();
-                            else
-                                currentItem.modelData.onClicked(list.currentList);
+                        } else if (text.startsWith(prefix)) {
+                            currentItem.modelData.onClicked(list.currentList);
                         } else {
                             if (root.screenState.launcherPickCallback) {
                                 root.screenState.launcherPickCallback(currentItem.modelData);
@@ -646,6 +667,18 @@ Item {
                                 root.screenState.launcher = false;
                                 event.accepted = true;
                             }
+                        }
+
+                        Connections {
+                            function onCurrentDraftChanged(): void {
+                                if (!AiChat.currentDraft && aiComposer.text) {
+                                    root._settingAiHistory = true;
+                                    aiComposer.text = "";
+                                    root._settingAiHistory = false;
+                                }
+                            }
+
+                            target: AiChat
                         }
                     }
                 }

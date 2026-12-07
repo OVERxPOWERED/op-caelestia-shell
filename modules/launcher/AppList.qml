@@ -27,6 +27,14 @@ StyledListView {
     }
 
     function stateForText(text: string): string {
+        const calcPrefix = GlobalConfig.launcher.calcPrefix;
+        if (calcPrefix && text.startsWith(calcPrefix))
+            return "calc";
+
+        const aiPrefix = GlobalConfig.launcher.aiPrefix;
+        if (aiPrefix && text.startsWith(aiPrefix))
+            return "aiPrompt";
+
         const prefix = GlobalConfig.launcher.actionPrefix;
         if (text.startsWith(prefix)) {
             for (const action of ["calc", "scheme", "theme", "variant"])
@@ -44,6 +52,8 @@ StyledListView {
         case "actions":
             return Actions.query(text);
         case "calc":
+            return [0];
+        case "aiPrompt":
             return [0];
         case "scheme":
             return Schemes.query(text);
@@ -115,6 +125,13 @@ StyledListView {
 
             PropertyChanges {
                 root.delegate: calcItem
+            }
+        },
+        State {
+            name: "aiPrompt"
+
+            PropertyChanges {
+                root.delegate: aiPromptItem
             }
         },
         State {
@@ -278,6 +295,14 @@ StyledListView {
         id: calcItem
 
         CalcItem {
+            list: root
+        }
+    }
+
+    Component {
+        id: aiPromptItem
+
+        AiPromptItem {
             list: root
         }
     }

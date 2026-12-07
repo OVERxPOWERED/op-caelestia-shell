@@ -140,6 +140,8 @@ Dotted names are nested objects: `dock.maxSlots` is `{ "dock": { "maxSlots": 5 }
 | `launcher.maxWallpapers` | int | `9` |
 | `launcher.specialPrefix` | string | `"@"` |
 | `launcher.actionPrefix` | string | `">"` |
+| `launcher.calcPrefix` | string | `"="` |
+| `launcher.aiPrefix` | string | `"?"` |
 | `launcher.enableDangerousActions` | bool | `false` |
 | `launcher.dragThreshold` | int | `50` |
 | `launcher.vimKeybinds` | bool | `false` |

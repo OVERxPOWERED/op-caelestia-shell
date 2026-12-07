@@ -44,7 +44,6 @@ PageBase {
         TextFieldRow {
             id: prefixRow
 
-            last: true
             label: Tr.tr("Action prefix")
             subtext: Tr.tr("Prefix used to run actions in the launcher")
             errorText: Tr.tr("Prefix must not be alphanumeric")
@@ -59,6 +58,47 @@ PageBase {
                 /// TODO: replace with GlobalConfig.launcher.resetOption("actionPrefix") on empty commit when reset is fixed
                 GlobalConfig.launcher.actionPrefix = value || ">";
                 if (GlobalConfig.launcher.actionPrefix === ">")
+                    clear();
+            }
+        }
+
+        TextFieldRow {
+            id: calcPrefixRow
+
+            label: Tr.tr("Calculator prefix")
+            subtext: Tr.tr("Prefix used for quick calculations in the launcher")
+            errorText: Tr.tr("Prefix must not be alphanumeric")
+            value: GlobalConfig.launcher.calcPrefix === "=" ? "" : GlobalConfig.launcher.calcPrefix
+            placeholderText: "="
+            maximumLength: 1
+            smallField: true
+            validate: /^[^a-zA-Z0-9\s]$/
+            onEditingFinished: value => {
+                if (!field.valid)
+                    return;
+                GlobalConfig.launcher.calcPrefix = value || "=";
+                if (GlobalConfig.launcher.calcPrefix === "=")
+                    clear();
+            }
+        }
+
+        TextFieldRow {
+            id: aiPrefixRow
+
+            last: true
+            label: Tr.tr("AI prefix")
+            subtext: Tr.tr("Prefix used to ask AI in a new chat from the launcher")
+            errorText: Tr.tr("Prefix must not be alphanumeric")
+            value: GlobalConfig.launcher.aiPrefix === "?" ? "" : GlobalConfig.launcher.aiPrefix
+            placeholderText: "?"
+            maximumLength: 1
+            smallField: true
+            validate: /^[^a-zA-Z0-9\s]$/
+            onEditingFinished: value => {
+                if (!field.valid)
+                    return;
+                GlobalConfig.launcher.aiPrefix = value || "?";
+                if (GlobalConfig.launcher.aiPrefix === "?")
                     clear();
             }
         }

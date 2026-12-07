@@ -11,14 +11,24 @@ Item {
     id: root
 
     required property var list
-    readonly property string math: list.search.text.slice(`${GlobalConfig.launcher.actionPrefix}calc `.length)
+    readonly property string math: {
+        const text = list.search.text;
+        const calcPrefix = GlobalConfig.launcher.calcPrefix;
+        if (calcPrefix && text.startsWith(calcPrefix))
+            return text.slice(calcPrefix.length).trim();
+        const actionCalc = `${GlobalConfig.launcher.actionPrefix}calc `;
+        if (text.startsWith(actionCalc))
+            return text.slice(actionCalc.length).trim();
+        return "";
+    }
 
     function onClicked(): void {
         Quickshell.execDetached(["wl-copy", Qalculator.rawResult]);
         root.list.screenState.launcher = false;
     }
 
-    onMathChanged: {
+    onMathChanged: Qalculator.evalAsync(math)
+    Component.onCompleted: {
         if (math.length > 0)
             Qalculator.evalAsync(math);
     }

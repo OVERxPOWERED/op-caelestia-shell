@@ -133,6 +133,8 @@ QtObject {
         { kind: "row", page: 10, sub: 3, label: Tr.trCtx("Enabled", "toggle label"), subtext: "", section: Tr.tr("General"), subTitle: Tr.tr("Launcher"), kw: [] },
         { kind: "row", page: 10, sub: 3, label: Tr.tr("Show on hover"), subtext: "", section: Tr.tr("General"), subTitle: Tr.tr("Launcher"), kw: [] },
         { kind: "row", page: 10, sub: 3, label: Tr.tr("Action prefix"), subtext: Tr.tr("Prefix used to run actions in the launcher"), section: Tr.tr("General"), subTitle: Tr.tr("Launcher"), kw: [] },
+        { kind: "row", page: 10, sub: 3, label: Tr.tr("Calculator prefix"), subtext: Tr.tr("Prefix used for quick calculations in the launcher"), section: Tr.tr("General"), subTitle: Tr.tr("Launcher"), kw: [] },
+        { kind: "row", page: 10, sub: 3, label: Tr.tr("AI prefix"), subtext: Tr.tr("Prefix used to ask AI in a new chat from the launcher"), section: Tr.tr("General"), subTitle: Tr.tr("Launcher"), kw: [] },
         { kind: "row", page: 10, sub: 3, label: Tr.tr("Max items shown"), subtext: "", section: Tr.tr("Display"), subTitle: Tr.tr("Launcher"), kw: [] },
         { kind: "row", page: 10, sub: 3, label: Tr.tr("Max wallpapers"), subtext: "", section: Tr.tr("Display"), subTitle: Tr.tr("Launcher"), kw: [] },
         { kind: "row", page: 10, sub: 3, label: Tr.tr("Drag threshold"), subtext: Tr.tr("Pixels dragged before the launcher opens"), section: Tr.tr("Display"), subTitle: Tr.tr("Launcher"), kw: [] },

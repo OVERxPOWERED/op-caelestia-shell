@@ -169,7 +169,7 @@ Singleton {
     }
 
     function stop(): void {
-        if (root.stopping || (!root.active && !root.starting))
+        if (root.stopping || (!root.active && !root.starting && !root.daemonRunning))
             return;
 
         root.starting = false;
@@ -241,7 +241,7 @@ Singleton {
         root._pendingNoDns = useNoDns;
 
         prepLogProc.pendingArgs = args;
-        prepLogProc.command = ["sh", "-c", 'mkdir -p "$1" && : > "$2" && chmod 644 "$2"', "sh", Paths.state, root.logPath];
+        prepLogProc.command = ["sh", "-c", 'mkdir -p "$1" && rm -f "$2" && : > "$2" && chmod 644 "$2"', "sh", Paths.state, root.logPath];
         prepLogProc.running = true;
     }
 
@@ -270,8 +270,8 @@ Singleton {
         const lines = logText.trim().split("\n").map(l => l.trim()).filter(l => l.length > 0);
         for (let i = lines.length - 1; i >= 0; i--) {
             const l = lines[i];
-            if (l.startsWith("ERROR:") || l.includes("RULE_INSERT failed") || l.includes("Warning:") || l.includes("Failed") || l.includes("failed"))
-                return l.replace(/^ERROR:\s*/, "");
+            if (l.startsWith("ERROR:") || l.startsWith("Error:") || l.includes("RULE_INSERT failed") || l.includes("Warning:") || l.includes("Failed") || l.includes("failed"))
+                return l.replace(/^ERROR:\s*/i, "");
         }
         return lines[lines.length - 1] || Tr.tr("Failed to start hotspot");
     }
@@ -344,7 +344,7 @@ Singleton {
                     startPollTimer.stop();
                     return;
                 }
-                if (root.active) {
+                if (root.active && (root.channel > 0 || root._startPollCount >= 25)) {
                     startPollTimer.stop();
                     root.starting = false;
                     root.activeInternetIface = root._pendingResolvedIface;
@@ -357,7 +357,7 @@ Singleton {
                     );
                     return;
                 }
-                if (root._startPollCount >= 14) {
+                if (root._startPollCount >= 25 || (root._startPollCount >= 3 && !root.daemonRunning && !root.active)) {
                     startPollTimer.stop();
                     logReadProc.running = true;
                 } else if (root._startPollCount >= 3) {
@@ -439,7 +439,7 @@ Singleton {
             onStreamFinished: {
                 if (!root.starting)
                     return;
-                if (text.includes("Doing cleanup.. done") || text.includes("ERROR:") || text.includes("RULE_INSERT failed")) {
+                if (text.includes("Doing cleanup.. done") || text.includes("ERROR:") || text.includes("Error:") || text.includes("RULE_INSERT failed")) {
                     startPollTimer.stop();
                     if (!root._pendingNoDns && !root._retryWithoutDns && (text.includes("REDIRECT") || text.includes("RULE_INSERT failed"))) {
                         root._retryWithoutDns = true;
@@ -586,8 +586,38 @@ Singleton {
             "    pass\n" +
             "_, uname_rel = run(['uname', '-r'])\n" +
             "_, uname_node = run(['uname', '-n'])\n" +
-            "rc_pgrep, pgrep_out = run(['pgrep', '-f', '/usr/bin/create_ap'])\n" +
-            "daemon_running = (rc_pgrep == 0 and bool(pgrep_out.strip()))\n" +
+            "my_pid = os.getpid()\n" +
+            "daemon_running = False\n" +
+            "ctrl_flags = {'--stop', '--list-clients', '--list-running', '--fix-unmanaged', '--help', '-h', '--version'}\n" +
+            "try:\n" +
+            "    for p in os.listdir('/proc'):\n" +
+            "        if not p.isdigit() or int(p) == my_pid:\n" +
+            "            continue\n" +
+            "        try:\n" +
+            "            with open('/proc/' + p + '/cmdline', 'rb') as f:\n" +
+            "                args = [a.decode('utf-8', 'ignore') for a in f.read().split(b'\\x00') if a]\n" +
+            "        except Exception:\n" +
+            "            continue\n" +
+            "        if not args:\n" +
+            "            continue\n" +
+            "        is_create_ap = (args[0] == '/usr/bin/create_ap') or (len(args) > 1 and (args[0].endswith('bash') or args[0] == 'pkexec') and args[1] == '/usr/bin/create_ap')\n" +
+            "        if is_create_ap and not any(a in ctrl_flags for a in args):\n" +
+            "            daemon_running = True\n" +
+            "            break\n" +
+            "except Exception:\n" +
+            "    pass\n" +
+            "if not daemon_running:\n" +
+            "    try:\n" +
+            "        for name in os.listdir('/tmp'):\n" +
+            "            if name.startswith('create_ap.') and '.conf.' in name:\n" +
+            "                pid_file = '/tmp/' + name + '/pid'\n" +
+            "                if os.path.isfile(pid_file):\n" +
+            "                    pid_txt = open(pid_file).read().strip()\n" +
+            "                    if pid_txt.isdigit() and os.path.isdir('/proc/' + pid_txt):\n" +
+            "                        daemon_running = True\n" +
+            "                        break\n" +
+            "    except Exception:\n" +
+            "        pass\n" +
             "kmod_ok = os.path.isdir('/lib/modules/' + uname_rel.strip())\n" +
             "print(json.dumps({\n" +
             "    'missing': missing,\n" +

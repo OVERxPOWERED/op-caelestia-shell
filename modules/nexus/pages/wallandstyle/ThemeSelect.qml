@@ -69,6 +69,38 @@ PageBase {
                                 fillMode: Image.PreserveAspectCrop
                             }
 
+                            StyledRect {
+                                anchors.top: parent.top
+                                anchors.left: parent.left
+                                anchors.margins: Tokens.padding.extraSmall
+                                visible: Boolean(themeCard.modelData.liveWallpaperPath)
+                                radius: Tokens.rounding.full
+                                color: Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.88)
+                                implicitWidth: liveThemeRow.implicitWidth + Tokens.padding.small * 2
+                                implicitHeight: liveThemeRow.implicitHeight + Tokens.padding.extraSmall
+
+                                Row {
+                                    id: liveThemeRow
+
+                                    anchors.centerIn: parent
+                                    spacing: 2
+
+                                    MaterialIcon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: "play_arrow"
+                                        color: Colours.palette.m3primary
+                                        fontStyle: Tokens.font.icon.small
+                                    }
+
+                                    StyledText {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: "LIVE"
+                                        color: Colours.palette.m3onSurface
+                                        font: Tokens.font.label.builders.small.weight(Font.Bold).build()
+                                    }
+                                }
+                            }
+
                             // Active check badge
                             StyledRect {
                                 anchors.top: parent.top
@@ -117,8 +149,8 @@ PageBase {
                             GlobalConfig.paths.themeName = themeCard.modelData.folder;
                             if (typeof GlobalConfig.save === "function")
                                 GlobalConfig.save();
-                            if (themeCard.modelData.wallpaperPath)
-                                Wallpapers.setWallpaper(themeCard.modelData.wallpaperPath);
+                            if (themeCard.modelData.effectiveWallpaperPath)
+                                Wallpapers.setWallpaper(themeCard.modelData.effectiveWallpaperPath);
                         }
                     }
                 }

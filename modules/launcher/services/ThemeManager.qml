@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Caelestia
 import Caelestia.Config
 import Caelestia.Models
 import qs.services
@@ -74,13 +75,15 @@ Searcher {
         readonly property string name: root.prettyName(folder)
         readonly property string desc: qsTr("Apply theme assets and wallpaper")
         readonly property string wallpaperPath: modelData ? `${modelData.path}/wallpaper.jpg` : ""
+        readonly property string liveWallpaperPath: modelData && CUtils.fileExists(`${modelData.path}/wallpaper.mp4`) ? `${modelData.path}/wallpaper.mp4` : ""
+        readonly property string effectiveWallpaperPath: liveWallpaperPath || wallpaperPath
 
         function onClicked(list: AppList): void {
             list.screenState.launcher = false;
             GlobalConfig.paths.themeName = folder;
             if (typeof GlobalConfig.save === "function")
                 GlobalConfig.save();
-            Wallpapers.setWallpaper(wallpaperPath);
+            Wallpapers.setWallpaper(effectiveWallpaperPath);
         }
     }
 }

@@ -28,7 +28,14 @@ ColumnLayout {
         return (a.iface || "").localeCompare(b.iface || "");
     })
     readonly property bool showEthernet: availableEthernetDevices.length > 0
-    readonly property real wifiMaxListHeight: showEthernet ? 240 : 350
+    readonly property int maxVisibleWifiNetworks: 6
+    readonly property real wifiMaxListHeight: {
+        if (networkRepeater.count > 0 && networkListColumn.implicitHeight > 0) {
+            const rowHeight = (networkListColumn.implicitHeight - Math.max(0, networkRepeater.count - 1) * networkListColumn.spacing) / networkRepeater.count;
+            return maxVisibleWifiNetworks * rowHeight + (maxVisibleWifiNetworks - 1) * networkListColumn.spacing;
+        }
+        return 184;
+    }
     readonly property real naturalWifiAreaHeight: {
         if (Nmcli.wifiEnabled && Nmcli.networks.length > 0)
             return Math.min(wifiMaxListHeight, networkListColumn.implicitHeight);
@@ -254,6 +261,8 @@ ColumnLayout {
                 spacing: root.spacing
 
                 Repeater {
+                    id: networkRepeater
+
                     model: ScriptModel {
                         values: {
                             const connecting = Nmcli.connectingSsid();

@@ -101,6 +101,19 @@ bool CUtils::deleteFile(const QUrl& path) {
     return QFile::remove(path.toLocalFile());
 }
 
+bool CUtils::fileExists(const QString& path) {
+    if (path.isEmpty())
+        return false;
+    const QFileInfo info(path);
+    return info.exists() && info.isFile() && info.size() > 0;
+}
+
+bool CUtils::ensureDir(const QString& path) {
+    if (path.isEmpty())
+        return false;
+    return QDir().mkpath(path);
+}
+
 QString CUtils::toLocalFile(const QUrl& url) {
     if (url.scheme() == QStringLiteral("root")) {
         QString path = url.path();

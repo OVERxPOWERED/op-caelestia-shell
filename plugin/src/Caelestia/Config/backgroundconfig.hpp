@@ -55,6 +55,17 @@ class BackgroundVisualiser : public settings::ObjectNode {
     CONFIG_PROPERTY(qreal, spacing, 1)
 };
 
+class LiveWallpaper : public settings::ObjectNode {
+    CONFIG_NODE(LiveWallpaper, settings::ObjectNode)
+
+    CONFIG_PROPERTY(bool, enabled, true)
+    CONFIG_PROPERTY(bool, pauseOnWindow, true)
+    CONFIG_PROPERTY(bool, pauseOnFloating, true)
+    CONFIG_PROPERTY(bool, pauseOnBattery, false)
+    CONFIG_PROPERTY(bool, smoothTransition, true)
+    CONFIG_PROPERTY(int, transitionDuration, 400)
+};
+
 class BackgroundConfig : public settings::ObjectNode {
     CONFIG_NODE(BackgroundConfig, settings::ObjectNode)
 
@@ -62,6 +73,7 @@ class BackgroundConfig : public settings::ObjectNode {
     CONFIG_PROPERTY(bool, wallpaperEnabled, true)
     CONFIG_SUBOBJECT(DesktopClock, desktopClock)
     CONFIG_SUBOBJECT(BackgroundVisualiser, visualiser)
+    CONFIG_SUBOBJECT(LiveWallpaper, liveWallpaper)
 };
 
 } // namespace caelestia::config

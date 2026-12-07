@@ -19,8 +19,10 @@ Singleton {
     readonly property string config: `${Quickshell.env("XDG_CONFIG_HOME") || `${home}/.config`}/caelestia`
 
     readonly property string imagecache: `${cache}/imagecache`
+    readonly property string liveWallThumbCache: `${cache}/livewallthumbs`
     readonly property string notifimagecache: `${imagecache}/notifs`
     readonly property string wallsdir: Quickshell.env("CAELESTIA_WALLPAPERS_DIR") || absolutePath(GlobalConfig.paths.wallpaperDir)
+    readonly property string liveWallsdir: Quickshell.env("CAELESTIA_LIVE_WALLPAPERS_DIR") || absolutePath(GlobalConfig.paths.liveWallpaperDir)
     readonly property string recsdir: Quickshell.env("CAELESTIA_RECORDINGS_DIR") || `${videos}/Recordings`
     readonly property string libdir: Quickshell.env("CAELESTIA_LIB_DIR") || "/usr/lib/caelestia"
 

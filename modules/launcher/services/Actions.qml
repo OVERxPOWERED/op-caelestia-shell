@@ -26,6 +26,13 @@ Searcher {
             command: ["openAi"]
         })
 
+    readonly property var liveWallpaperAction: ({
+            name: Tr.tr("Live Wallpaper"),
+            description: Tr.tr("Choose a live video or GIF wallpaper"),
+            icon: "motion_photos_on",
+            command: ["autocomplete", "livewallpaper"]
+        })
+
     function hasAutocomplete(actions: var, name: string): bool {
         return actions.some(a => a.command?.[0] === "autocomplete" && a.command?.[1] === name);
     }
@@ -50,6 +57,8 @@ Searcher {
             let allActions = root.hasAutocomplete(actions, "theme") ? actions : [...actions, root.themeAction];
             if (!root.hasCommand(allActions, "openAi"))
                 allActions = [...allActions, root.aiAction];
+            if (!root.hasAutocomplete(allActions, "livewallpaper"))
+                allActions = [...allActions, root.liveWallpaperAction];
             return allActions.filter(a => (a.enabled ?? true) && (enableDangerous || !(a.dangerous ?? false)));
         }
 

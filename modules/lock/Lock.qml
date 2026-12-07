@@ -34,6 +34,12 @@ Scope {
             value: lock.locked
         }
 
+        Binding {
+            target: Wallpapers
+            property: "sessionLocked"
+            value: lock.locked
+        }
+
         LockSurface {
             lock: lock
             pam: pam

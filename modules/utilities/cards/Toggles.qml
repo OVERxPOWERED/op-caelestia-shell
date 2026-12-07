@@ -170,7 +170,7 @@ StyledRect {
                         isToggle: false
                         inactiveOnColour: Colours.palette.m3onSurfaceVariant
                         onClicked: {
-                            root.screenState.launcherInitialSearch = `${GlobalConfig.launcher.actionPrefix}wallpaper `;
+                            root.screenState.launcherInitialSearch = `${GlobalConfig.launcher.actionPrefix}${Wallpapers.liveActive ? "livewallpaper" : "wallpaper"} `;
                             root.screenState.utilities = false;
                             root.screenState.launcher = true;
                         }

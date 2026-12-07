@@ -24,6 +24,8 @@ public:
 
     Q_INVOKABLE static bool copyFile(const QUrl& source, const QUrl& target, bool overwrite = true);
     Q_INVOKABLE static bool deleteFile(const QUrl& path);
+    Q_INVOKABLE static bool fileExists(const QString& path);
+    Q_INVOKABLE static bool ensureDir(const QString& path);
     Q_INVOKABLE static QString toLocalFile(const QUrl& url);
     Q_INVOKABLE static QString findExecutable(const QString& name);
 

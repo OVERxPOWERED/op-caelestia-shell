@@ -14,6 +14,7 @@ QtObject {
     property string pendingHighlight
 
     property string selectedWallpaperCategory
+    property string selectedWallpaperCategoryKind: "static"
     property BluetoothDevice selectedBtDevice
     property DesktopEntry selectedApp
     property int editingVpnIndex: -1

@@ -260,7 +260,7 @@ Item {
                 Image {
                     id: wallPreview
                     anchors.fill: parent
-                    source: Wallpapers.current ? `file://${Wallpapers.current}` : ""
+                    source: Wallpapers.currentPoster ? `file://${Wallpapers.currentPoster}` : ""
                     fillMode: Image.PreserveAspectCrop
                     opacity: 0.35
                     asynchronous: true

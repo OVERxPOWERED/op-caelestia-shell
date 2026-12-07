@@ -6,12 +6,16 @@ import qs.components
 import qs.components.effects
 import qs.components.images
 import qs.services
+import qs.utils
 
 Item {
     id: root
 
     required property FileSystemEntry modelData
     required property ScreenState screenState
+
+    readonly property bool isLive: Images.isLiveByName(modelData.path)
+    readonly property string thumbPath: Wallpapers.posterFor(modelData.path) || (isLive ? "" : modelData.path)
 
     scale: 0.5
     opacity: 0
@@ -20,6 +24,8 @@ Item {
     Component.onCompleted: {
         scale = Qt.binding(() => PathView.isCurrentItem ? 1 : PathView.onPath ? 0.8 : 0);
         opacity = Qt.binding(() => PathView.onPath ? 1 : 0);
+        if (Images.isVideoByName(modelData.path))
+            Wallpapers.ensurePoster(modelData.path);
     }
 
     implicitWidth: image.width + Tokens.padding.medium * 2
@@ -66,11 +72,43 @@ Item {
 
         CachingImage {
             anchors.fill: parent
-            path: root.modelData.path
+            path: root.thumbPath
             smooth: !root.PathView.view.moving
             sourceSize: {
                 const dpr = (QsWindow.window as QsWindow)?.devicePixelRatio ?? 1;
                 return Qt.size(image.implicitWidth * dpr, image.implicitHeight * dpr);
+            }
+        }
+
+        StyledRect {
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.margins: Tokens.padding.small
+            visible: root.isLive
+            radius: Tokens.rounding.full
+            color: Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.85)
+            implicitWidth: liveRow.implicitWidth + Tokens.padding.small * 2
+            implicitHeight: liveRow.implicitHeight + Tokens.padding.extraSmall
+
+            Row {
+                id: liveRow
+
+                anchors.centerIn: parent
+                spacing: 2
+
+                MaterialIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "play_arrow"
+                    color: Colours.palette.m3primary
+                    fontStyle: Tokens.font.icon.small
+                }
+
+                StyledText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: Images.isVideoByName(root.modelData.path) ? "LIVE" : "GIF"
+                    color: Colours.palette.m3onSurface
+                    font: Tokens.font.label.builders.small.weight(Font.Bold).build()
+                }
             }
         }
     }

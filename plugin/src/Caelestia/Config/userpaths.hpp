@@ -17,6 +17,8 @@ class UserPaths : public settings::ObjectNode {
     CONFIG_GLOBAL_PROPERTY(QString, themeName, u"Nebula"_s)
     CONFIG_GLOBAL_PROPERTY(
         QString, wallpaperDir, QStandardPaths::writableLocation(QStandardPaths::PicturesLocation) + u"/Wallpapers"_s)
+    CONFIG_GLOBAL_PROPERTY(QString, liveWallpaperDir,
+        QStandardPaths::writableLocation(QStandardPaths::PicturesLocation) + u"/LiveWallpapers"_s)
     CONFIG_GLOBAL_PROPERTY(
         QString, lyricsDir, QStandardPaths::writableLocation(QStandardPaths::MusicLocation) + u"/Lyrics/"_s)
     CONFIG_PROPERTY(QString, noNotifsPic, u"root:/assets/dino.png"_s)

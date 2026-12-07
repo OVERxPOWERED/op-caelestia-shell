@@ -48,9 +48,66 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
 
-        // Desktop clock
+        // Live wallpaper
         SectionHeader {
             first: true
+            text: qsTr("Live wallpaper")
+        }
+
+        ToggleRow {
+            first: true
+            text: qsTr("Enabled")
+            subtext: qsTr("Allow animated videos and GIFs as desktop wallpaper")
+            checked: Config.background.liveWallpaper.enabled
+            onToggled: GlobalConfig.background.liveWallpaper.enabled = checked
+        }
+
+        ToggleRow {
+            text: qsTr("Pause when window is open")
+            subtext: qsTr("Automatically pause playback on workspaces with open windows")
+            disabled: !Config.background.liveWallpaper.enabled
+            checked: Config.background.liveWallpaper.pauseOnWindow
+            onToggled: GlobalConfig.background.liveWallpaper.pauseOnWindow = checked
+        }
+
+        ToggleRow {
+            text: qsTr("Include floating windows")
+            subtext: qsTr("Also pause when only floating windows are open on the workspace")
+            disabled: !Config.background.liveWallpaper.enabled || !Config.background.liveWallpaper.pauseOnWindow
+            checked: Config.background.liveWallpaper.pauseOnFloating
+            onToggled: GlobalConfig.background.liveWallpaper.pauseOnFloating = checked
+        }
+
+        ToggleRow {
+            text: qsTr("Pause on battery")
+            subtext: qsTr("Automatically pause live wallpapers while running on battery power")
+            disabled: !Config.background.liveWallpaper.enabled
+            checked: Config.background.liveWallpaper.pauseOnBattery
+            onToggled: GlobalConfig.background.liveWallpaper.pauseOnBattery = checked
+        }
+
+        ToggleRow {
+            text: qsTr("Smooth play/pause transition")
+            subtext: qsTr("Ease playback speed gently when pausing and resuming")
+            disabled: !Config.background.liveWallpaper.enabled
+            checked: Config.background.liveWallpaper.smoothTransition
+            onToggled: GlobalConfig.background.liveWallpaper.smoothTransition = checked
+        }
+
+        StepperRow {
+            last: true
+            label: qsTr("Transition duration (ms)")
+            subtext: qsTr("Duration of the speed ramp when pausing or resuming")
+            disabled: !Config.background.liveWallpaper.enabled || !Config.background.liveWallpaper.smoothTransition
+            value: Config.background.liveWallpaper.transitionDuration
+            from: 100
+            to: 1000
+            stepSize: 50
+            onMoved: v => GlobalConfig.background.liveWallpaper.transitionDuration = v
+        }
+
+        // Desktop clock
+        SectionHeader {
             text: qsTr("Desktop clock")
         }
 

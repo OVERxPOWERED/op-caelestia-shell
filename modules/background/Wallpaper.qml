@@ -1,6 +1,10 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtMultimedia
+import Quickshell
+import Quickshell.Hyprland
+import Quickshell.Services.UPower
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
@@ -12,27 +16,68 @@ import qs.utils
 Item {
     id: root
 
+    property ShellScreen screen: (QsWindow.window as QsWindow)?.screen ?? null
     property string source: Wallpapers.current
-    property CachingImage current
+    property Item current
     property bool completed
+
+    readonly property HyprlandMonitor monitor: root.screen ? Hypr.monitorFor(root.screen) : null
+    readonly property var activeWs: monitor?.activeWorkspace ?? null
+    readonly property string specialWsName: monitor?.lastIpcObject?.specialWorkspace?.name ?? ""
+    readonly property var specialWs: specialWsName ? Hypr.workspaces.values.find(w => w.name === specialWsName) ?? null : null
+
+    readonly property bool hasOpenWindow: {
+        if (!Config.background.liveWallpaper.pauseOnWindow)
+            return false;
+
+        const includeFloating = Config.background.liveWallpaper.pauseOnFloating;
+        const checkWs = ws => {
+            if (!ws)
+                return false;
+            const toplevels = Hypr.toplevelsForWs(ws);
+            if (includeFloating)
+                return toplevels.length > 0;
+            return toplevels.some(t => !t.lastIpcObject?.floating);
+        };
+        return checkWs(activeWs) || checkWs(specialWs);
+    }
+
+    readonly property bool pausedByBattery: Config.background.liveWallpaper.pauseOnBattery && UPower.onBattery
+    readonly property bool shouldPlay: Config.background.liveWallpaper.enabled
+        && !hasOpenWindow
+        && !pausedByBattery
+        && !GameMode.enabled
+        && !Wallpapers.sessionLocked
+
+    function createWallpaperItem(path: string): Item {
+        if (Images.isVideoByName(path))
+            return videoComp.createObject(this, {
+                path: path
+            });
+        if (Images.isAnimatedImageByName(path))
+            return gifComp.createObject(this, {
+                path: path
+            });
+        return imgComp.createObject(this, {
+            path: path
+        });
+    }
 
     onSourceChanged: {
         if (!source)
             current = null;
         else
-            current = imgComp.createObject(this, {
-                path: source
-            });
+            current = createWallpaperItem(source);
     }
 
     Component.onCompleted: {
         if (source)
             Qt.callLater(() => {
-                current = imgComp.createObject(this, {
-                    path: source
-                });
+                current = createWallpaperItem(source);
                 completed = true;
             });
+        else
+            completed = true;
     }
 
     Loader {
@@ -107,6 +152,8 @@ Item {
         CachingImage {
             id: img
 
+            readonly property bool isReady: status === Image.Ready
+
             anchors.fill: parent
 
             opacity: 0
@@ -126,9 +173,183 @@ Item {
             }
 
             Timer {
-                running: root.current !== img && root.current?.status === Image.Ready
+                running: root.current !== img && (root.current?.isReady ?? true)
                 interval: anim.duration
                 onTriggered: img.destroy()
+            }
+        }
+    }
+
+    Component {
+        id: gifComp
+
+        AnimatedImage {
+            id: gif
+
+            required property string path
+            readonly property bool isReady: status === AnimatedImage.Ready
+
+            anchors.fill: parent
+            source: Qt.resolvedUrl(`file://${path.replace(/#/g, "%23").replace(/\?/g, "%3F")}`)
+            fillMode: AnimatedImage.PreserveAspectCrop
+            asynchronous: true
+            playing: root.current === gif && root.shouldPlay
+            opacity: 0
+
+            onStatusChanged: {
+                if (status === AnimatedImage.Ready)
+                    gifAnim.start();
+            }
+
+            Anim on opacity {
+                id: gifAnim
+
+                type: Anim.SlowEffects
+                running: false
+                from: 0
+                to: 1
+            }
+
+            Timer {
+                running: root.current !== gif && (root.current?.isReady ?? true)
+                interval: gifAnim.duration
+                onTriggered: gif.destroy()
+            }
+        }
+    }
+
+    Component {
+        id: videoComp
+
+        Item {
+            id: vidRoot
+
+            required property string path
+            readonly property string posterPath: Wallpapers.posterFor(path) || Wallpapers.actualStaticPath || Wallpapers.fallback
+            readonly property bool isCurrent: root.current === vidRoot
+            readonly property bool activeShouldPlay: isCurrent && root.shouldPlay
+            readonly property bool isReady: posterImg.status === Image.Ready || (player.hasVideo && player.playbackState !== MediaPlayer.StoppedState)
+            property bool hasStarted: false
+
+            function syncPlayback(): void {
+                if (activeShouldPlay) {
+                    pauseRamp.stop();
+                    if (!hasStarted)
+                        hasStarted = true;
+                    if (Config.background.liveWallpaper.smoothTransition) {
+                        if (player.playbackState !== MediaPlayer.PlayingState)
+                            player.playbackRate = 0.15;
+                        player.play();
+                        playRamp.from = player.playbackRate;
+                        playRamp.restart();
+                    } else {
+                        playRamp.stop();
+                        player.playbackRate = 1.0;
+                        player.play();
+                    }
+                } else {
+                    playRamp.stop();
+                    if (player.playbackState === MediaPlayer.PlayingState) {
+                        if (Config.background.liveWallpaper.smoothTransition) {
+                            pauseRamp.from = player.playbackRate;
+                            pauseRamp.restart();
+                        } else {
+                            pauseRamp.stop();
+                            player.pause();
+                            player.playbackRate = 1.0;
+                        }
+                    }
+                }
+            }
+
+            anchors.fill: parent
+            opacity: 0
+
+            onIsReadyChanged: {
+                if (isReady && !vidFadeIn.running && opacity === 0)
+                    vidFadeIn.start();
+            }
+
+            onActiveShouldPlayChanged: syncPlayback()
+
+            Component.onCompleted: {
+                if (isReady)
+                    vidFadeIn.start();
+                syncPlayback();
+            }
+
+            CachingImage {
+                id: posterImg
+
+                anchors.fill: parent
+                path: vidRoot.posterPath
+            }
+
+            VideoOutput {
+                id: videoOut
+
+                anchors.fill: parent
+                fillMode: VideoOutput.PreserveAspectCrop
+                opacity: vidRoot.hasStarted && player.hasVideo && (player.position > 0 || player.mediaStatus === MediaPlayer.BufferedMedia) ? 1 : 0
+
+                Behavior on opacity {
+                    Anim {
+                        type: Anim.FastEffects
+                    }
+                }
+            }
+
+            MediaPlayer {
+                id: player
+
+                source: Qt.resolvedUrl(`file://${vidRoot.path.replace(/#/g, "%23").replace(/\?/g, "%3F")}`)
+                loops: MediaPlayer.Infinite
+                videoOutput: videoOut
+                audioOutput: null
+            }
+
+            NumberAnimation {
+                id: playRamp
+
+                target: player
+                property: "playbackRate"
+                to: 1.0
+                duration: Config.background.liveWallpaper.transitionDuration
+                easing.type: Easing.OutCubic
+            }
+
+            NumberAnimation {
+                id: pauseRamp
+
+                target: player
+                property: "playbackRate"
+                to: 0.15
+                duration: Config.background.liveWallpaper.transitionDuration
+                easing.type: Easing.OutCubic
+                onFinished: {
+                    if (!vidRoot.activeShouldPlay) {
+                        player.pause();
+                        player.playbackRate = 1.0;
+                    }
+                }
+            }
+
+            Anim on opacity {
+                id: vidFadeIn
+
+                type: Anim.SlowEffects
+                running: false
+                from: 0
+                to: 1
+            }
+
+            Timer {
+                running: !vidRoot.isCurrent && (root.current?.isReady ?? true)
+                interval: vidFadeIn.duration
+                onTriggered: {
+                    player.stop();
+                    vidRoot.destroy();
+                }
             }
         }
     }

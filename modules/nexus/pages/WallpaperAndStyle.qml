@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import QtMultimedia
 import Caelestia.Components
 import Caelestia.Config
 import Caelestia.I18n
@@ -9,6 +10,7 @@ import qs.components
 import qs.components.controls
 import qs.components.images
 import qs.services
+import qs.utils
 import qs.modules.nexus.common
 
 PageBase {
@@ -124,7 +126,7 @@ PageBase {
                     id: wallImg
 
                     anchors.fill: parent
-                    source: Wallpapers.current
+                    source: Wallpapers.currentPoster
                     preventInit: wallIndicatorLoader.opacity > 0
                     fadeOutAnim: Anim.DefaultEffects
                     fadeInAnim: Anim.SlowEffects
@@ -135,6 +137,81 @@ PageBase {
                         if (status === Image.Ready) {
                             wallLoadDebounceTimer.stop();
                             wallIndicatorLoader.opacity = 0;
+                        }
+                    }
+                }
+
+                Loader {
+                    anchors.fill: parent
+                    active: Config.background.wallpaperEnabled && Config.background.liveWallpaper.enabled && Wallpapers.currentIsVideo && root.visible
+
+                    sourceComponent: Item {
+                        VideoOutput {
+                            id: previewVideoOut
+
+                            anchors.fill: parent
+                            fillMode: VideoOutput.PreserveAspectCrop
+                            opacity: previewPlayer.hasVideo && (previewPlayer.position > 0 || previewPlayer.mediaStatus === MediaPlayer.BufferedMedia) ? 1 : 0
+
+                            Behavior on opacity {
+                                Anim {
+                                    type: Anim.FastEffects
+                                }
+                            }
+                        }
+
+                        MediaPlayer {
+                            id: previewPlayer
+
+                            source: Qt.resolvedUrl(`file://${Wallpapers.current.replace(/#/g, "%23").replace(/\?/g, "%3F")}`)
+                            loops: MediaPlayer.Infinite
+                            autoPlay: true
+                            videoOutput: previewVideoOut
+                            audioOutput: null
+                        }
+                    }
+                }
+
+                Loader {
+                    anchors.fill: parent
+                    active: Config.background.wallpaperEnabled && Config.background.liveWallpaper.enabled && !Wallpapers.currentIsVideo && Images.isAnimatedImageByName(Wallpapers.current) && root.visible
+
+                    sourceComponent: AnimatedImage {
+                        anchors.fill: parent
+                        source: Qt.resolvedUrl(`file://${Wallpapers.current.replace(/#/g, "%23").replace(/\?/g, "%3F")}`)
+                        fillMode: AnimatedImage.PreserveAspectCrop
+                        asynchronous: true
+                        playing: true
+                    }
+                }
+
+                StyledRect {
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.margins: Tokens.padding.small
+                    radius: Tokens.rounding.full
+                    color: Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.88)
+                    implicitWidth: modeBadgeRow.implicitWidth + Tokens.padding.medium * 2
+                    implicitHeight: modeBadgeRow.implicitHeight + Tokens.padding.extraSmall * 2
+
+                    Row {
+                        id: modeBadgeRow
+
+                        anchors.centerIn: parent
+                        spacing: Tokens.spacing.extraSmall
+
+                        MaterialIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: Wallpapers.currentIsLive && Config.background.liveWallpaper.enabled ? "motion_photos_on" : "image"
+                            color: Colours.palette.m3primary
+                            fontStyle: Tokens.font.icon.small
+                        }
+
+                        StyledText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: Wallpapers.currentIsLive && Config.background.liveWallpaper.enabled ? Tr.tr("Live") : Tr.tr("Static")
+                            color: Colours.palette.m3onSurface
+                            font: Tokens.font.label.builders.small.weight(Font.Bold).build()
                         }
                     }
                 }
@@ -193,6 +270,24 @@ PageBase {
         ToggleRow {
             Layout.topMargin: Tokens.spacing.extraSmall / 2 - parent.spacing
 
+            text: Tr.tr("Live wallpaper")
+            subtext: Wallpapers.actualLivePath ? Paths.shortenHome(Wallpapers.actualLivePath) : Tr.tr("Choose a video or GIF from Wallpapers")
+            disabled: !Config.background.wallpaperEnabled || !Wallpapers.actualLivePath
+            checked: Config.background.liveWallpaper.enabled && Wallpapers.liveActive
+            onToggled: {
+                if (checked) {
+                    GlobalConfig.background.liveWallpaper.enabled = true;
+                    if (Wallpapers.actualLivePath)
+                        Wallpapers.setLiveWallpaper(Wallpapers.actualLivePath);
+                } else {
+                    Wallpapers.setStaticWallpaper(Wallpapers.actualStaticPath || Wallpapers.fallback);
+                }
+            }
+        }
+
+        ToggleRow {
+            Layout.topMargin: Tokens.spacing.extraSmall / 2 - parent.spacing
+
             text: Tr.tr("Transparency")
             // TRANSLATORS: %1/%2 = opacity values from 0 to 1 for the base surface and layered surfaces
             subtext: Tr.tr("Base %1, layers %2").arg(Colours.transparency.base).arg(Colours.transparency.layers)
@@ -214,7 +309,7 @@ PageBase {
 
             icon: "desktop_windows"
             text: Tr.tr("Desktop & background")
-            subtext: Tr.tr("Desktop clock, audio visualiser, borders & rounding")
+            subtext: Tr.tr("Live wallpaper auto-pause, desktop clock, visualiser & borders")
             onClicked: root.nState.openSubPage(5)
         }
     }

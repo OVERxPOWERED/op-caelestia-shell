@@ -15,6 +15,7 @@ PathView {
     required property var panels
     required property var content
 
+    readonly property bool liveMode: root.search.text.startsWith(`${GlobalConfig.launcher.actionPrefix}livewallpaper `)
     readonly property int itemWidth: Tokens.sizes.launcher.wallpaperWidth * 0.8 + Tokens.padding.medium * 2
 
     readonly property int numItems: {
@@ -49,11 +50,20 @@ PathView {
 
         readonly property string search: root.search.text.split(" ").slice(1).join(" ")
 
-        values: Wallpapers.query(search)
-        onValuesChanged: root.currentIndex = search ? 0 : values.findIndex(w => w.path === Wallpapers.actualCurrent)
+        values: root.liveMode ? Wallpapers.queryLive(search) : Wallpapers.query(search)
+        onValuesChanged: {
+            const target = root.liveMode ? Wallpapers.actualLivePath : (Wallpapers.actualStaticPath || Wallpapers.actualCurrent);
+            const idx = search ? 0 : values.findIndex(w => w.path === target);
+            root.currentIndex = idx >= 0 ? idx : 0;
+        }
     }
 
-    Component.onCompleted: currentIndex = Wallpapers.list.findIndex(w => w.path === Wallpapers.actualCurrent)
+    Component.onCompleted: {
+        const list = liveMode ? Wallpapers.liveList : Wallpapers.staticList;
+        const target = liveMode ? Wallpapers.actualLivePath : (Wallpapers.actualStaticPath || Wallpapers.actualCurrent);
+        const idx = list.findIndex(w => w.path === target);
+        currentIndex = idx >= 0 ? idx : 0;
+    }
     Component.onDestruction: Wallpapers.stopPreview()
 
     onCurrentItemChanged: {

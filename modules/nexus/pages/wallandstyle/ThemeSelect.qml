@@ -132,14 +132,25 @@ PageBase {
 
         TextFieldRow {
             first: true
-            last: true
             label: qsTr("Wallpapers folder")
-            subtext: qsTr("Directory used for wallpapers and random switcher")
+            subtext: qsTr("Directory used for static wallpapers and random switcher")
             value: GlobalConfig.paths.wallpaperDir
             placeholderText: "/home/user/Pictures/Wallpapers"
             onEditingFinished: value => {
                 if (value.trim().length > 0)
                     GlobalConfig.paths.wallpaperDir = value.trim();
+            }
+        }
+
+        TextFieldRow {
+            last: true
+            label: qsTr("Live wallpapers folder")
+            subtext: qsTr("Directory used for live wallpapers (videos and GIFs)")
+            value: GlobalConfig.paths.liveWallpaperDir
+            placeholderText: "/home/user/Pictures/LiveWallpapers"
+            onEditingFinished: value => {
+                if (value.trim().length > 0)
+                    GlobalConfig.paths.liveWallpaperDir = value.trim();
             }
         }
 

@@ -45,13 +45,30 @@ QtObject {
     property string body
     property string appIcon
     property string appName
+    property string desktopEntry
     property string image
     property var hints // Hints are not persisted across restarts
+    property string sourceAddress
+    property int sourcePid: 0
+    property int notifierPid: 0
+    property string sourceWorkspace
     property real expireTimeout: GlobalConfig.notifs.defaultExpireTimeout
     property int urgency: NotificationUrgency.Normal
     property bool resident
     property bool hasActionIcons
     property list<var> actions
+    readonly property var openAction: {
+        const acts = actions;
+        if (!acts || acts.length === 0)
+            return null;
+        const byId = acts.find(a => a.identifier === "default" || a.identifier === "open");
+        if (byId)
+            return byId;
+        const byText = acts.find(a => (a.text ?? "").trim().toLowerCase() === "open");
+        if (byText)
+            return byText;
+        return acts.length === 1 ? acts[0] : null;
+    }
 
     readonly property bool hasFullscreen: {
         const monitor = Hypr.focusedMonitor;
@@ -144,6 +161,10 @@ QtObject {
             notif.appName = notif.notification.appName;
         }
 
+        function onDesktopEntryChanged(): void {
+            notif.desktopEntry = notif.notification.desktopEntry ?? "";
+        }
+
         function onImageChanged(): void {
             notif.image = notif.notification.image;
             notif.maybeTriggerDummyImageLoader();
@@ -217,6 +238,10 @@ QtObject {
             close();
     }
 
+    function activate(dismissPopup = true): void {
+        Notifs.activate(this, dismissPopup);
+    }
+
     function close(): void {
         closed = true;
         if (locks.size === 0 && Notifs.list.includes(this)) {
@@ -235,6 +260,7 @@ QtObject {
         body = notification.body;
         appIcon = notification.appIcon;
         appName = notification.appName;
+        desktopEntry = notification.desktopEntry ?? "";
         image = notification.image;
         maybeTriggerDummyImageLoader();
         expireTimeout = notification.expireTimeout;

@@ -31,6 +31,10 @@ public:
 
     Q_INVOKABLE void refreshOptions();
     Q_INVOKABLE void refreshDevices();
+    Q_INVOKABLE QVariantMap resolveNotificationSource(const QVariantList& windowPids, const QString& appName,
+        const QString& summary, qint64 hintPid = 0, const QVariantList& excludedNotifierPids = {});
+    Q_INVOKABLE qint64 findWindowByDescendantProcess(
+        const QVariantList& windowPids, const QStringList& processNames);
 
 signals:
     void optionsChanged();

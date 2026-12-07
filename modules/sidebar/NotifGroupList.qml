@@ -73,7 +73,7 @@ LazyListView {
             scale: LazyListView.removing || LazyListView.adding ? 0.7 : 1
 
             hoverEnabled: true
-            cursorShape: notifInner.body?.hoveredLink ? Qt.PointingHandCursor : pressed ? Qt.ClosedHandCursor : undefined
+            cursorShape: notifInner.body?.hoveredLink ? Qt.PointingHandCursor : pressed ? Qt.ClosedHandCursor : Qt.PointingHandCursor
             acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
             preventStealing: !root.expanded
             enabled: !(modelData?.closed ?? true)
@@ -100,6 +100,14 @@ LazyListView {
                     x = 0;
                 else
                     modelData?.close();
+            }
+            onClicked: event => {
+                if (event.button !== Qt.LeftButton || Math.abs(x) > 4)
+                    return;
+                if (notifInner.body?.hoveredLink)
+                    return;
+                root.screenState.sidebar = false;
+                modelData?.activate(true);
             }
 
             ParallelAnimation {

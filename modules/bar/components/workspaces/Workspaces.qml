@@ -10,6 +10,7 @@ import Caelestia.Config
 import qs.components
 import qs.components.effects
 import qs.services
+import qs.modules.overview
 
 StyledClippingRect {
     id: root
@@ -176,8 +177,39 @@ StyledClippingRect {
         }
 
         MouseArea {
+            property point pressGlobalPos
+            property bool draggedDrawer
+
             anchors.fill: workspaces
+            preventStealing: draggedDrawer
+
+            onPressed: event => {
+                pressGlobalPos = mapToItem(null, event.x, event.y);
+                draggedDrawer = false;
+            }
+
+            onPositionChanged: event => {
+                if (!pressed)
+                    return;
+                const g = mapToItem(null, event.x, event.y);
+                const dx = g.x - pressGlobalPos.x;
+                const dy = g.y - pressGlobalPos.y;
+                if (!draggedDrawer && dx > 16 && Math.abs(dx) > Math.abs(dy)) {
+                    draggedDrawer = true;
+                    const s = ShellState.forScreen(root.screen);
+                    if (s)
+                        s.overview = true;
+                }
+                if (draggedDrawer && OverviewState.openMode === 3 && dx > 180) {
+                    OverviewState.expanded = true;
+                }
+            }
+
             onClicked: event => {
+                if (draggedDrawer) {
+                    draggedDrawer = false;
+                    return;
+                }
                 const ws = (workspaces.itemAt(event.x, event.y) as Workspace)?.ws;
                 if (!ws)
                     return;

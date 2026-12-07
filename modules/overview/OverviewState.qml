@@ -11,13 +11,23 @@ import qs.utils
 Singleton {
     id: root
 
-    // Tab state: 0 = Workspaces, 1 = Special, 2 = All Windows
+    // Tab state: 0 = Bar-Attached Workspace Drawer (Vertical 5 -> Horizontal Row), 2 = All Windows Exposé
     property int activeTab: 0
+    // Open behavior:
+    // 0: Compact, drag again to expand (Default)
+    // 1: Compact only
+    // 2: Expanded only
+    // 3: Compact or expanded by drag distance
+    property int openMode: 0
+    property bool blockDashboardWhenExpanded: true
+    readonly property bool shouldBlockDashboard: blockDashboardWhenExpanded
+        && (expanded || activeTab === 2 || searchQuery.trim().length > 0)
+    property bool expanded: false
     property string searchQuery: ""
     property int selectedCardIndex: 0
     property int selectedWindowIndex: 0
 
-    // Layout mode: false = Carousel (linear), true = Grid
+    // Layout mode: false = Row/Strip, true = Grid
     property bool gridMode: false
     property bool _prefsLoaded: false
 
@@ -26,12 +36,16 @@ Singleton {
             return;
         prefsFile.setText(JSON.stringify({
             activeTab: root.activeTab,
-            gridMode: root.gridMode
+            gridMode: root.gridMode,
+            openMode: root.openMode,
+            blockDashboardWhenExpanded: root.blockDashboardWhenExpanded
         }, null, 2));
     }
 
     onActiveTabChanged: savePrefs()
     onGridModeChanged: savePrefs()
+    onOpenModeChanged: savePrefs()
+    onBlockDashboardWhenExpandedChanged: savePrefs()
 
     FileView {
         id: prefsFile
@@ -43,9 +57,13 @@ Singleton {
                 const data = JSON.parse(text());
                 if (data) {
                     if (typeof data.activeTab === "number")
-                        root.activeTab = Math.max(0, Math.min(2, Math.round(data.activeTab)));
+                        root.activeTab = data.activeTab === 2 ? 2 : 0;
                     if (typeof data.gridMode === "boolean")
                         root.gridMode = data.gridMode;
+                    if (typeof data.openMode === "number")
+                        root.openMode = Math.max(0, Math.min(3, Math.round(data.openMode)));
+                    if (typeof data.blockDashboardWhenExpanded === "boolean")
+                        root.blockDashboardWhenExpanded = data.blockDashboardWhenExpanded;
                 }
             } catch (e) {}
             root._prefsLoaded = true;
@@ -62,6 +80,7 @@ Singleton {
     property string dragIcon: ""
     readonly property bool isDragging: draggingWindow !== null || draggingWorkspace !== null
     property int dropTargetWsId: -1
+    property string dropTargetWsName: ""
     // Bumped when a view scrolls during a drag, so drop targets are checked again under a still cursor
     property int scrollRevision: 0
 
@@ -93,12 +112,13 @@ Singleton {
         dragGlobalX = x;
         dragGlobalY = y;
         dropTargetWsId = -1;
+        dropTargetWsName = "";
         dragOriginIndex = -1;
         dragTargetIndex = -1;
         dragInitialWorkspaces = [];
     }
 
-    function startWorkspaceDrag(ws, title, x, y, originIndex): void {
+    function startWorkspaceDrag(ws, title, x, y, originIndex, wsList): void {
         dropPreview = null;
         draggingWindow = null;
         draggingWorkspace = ws;
@@ -107,8 +127,9 @@ Singleton {
         dragGlobalX = x;
         dragGlobalY = y;
         dropTargetWsId = -1;
+        dropTargetWsName = "";
 
-        const normalWs = getNormalWorkspaces(null);
+        const normalWs = (wsList && wsList.length > 0) ? wsList : getNormalWorkspaces(null);
         dragInitialWorkspaces = normalWs.map(w => w.id);
         dragOriginIndex = (originIndex !== undefined && originIndex >= 0)
             ? originIndex
@@ -125,6 +146,7 @@ Singleton {
         draggingWindow = null;
         draggingWorkspace = null;
         dropTargetWsId = -1;
+        dropTargetWsName = "";
         dragOriginIndex = -1;
         dragTargetIndex = -1;
         dragInitialWorkspaces = [];
@@ -132,7 +154,9 @@ Singleton {
 
     function finishDrag(): void {
         if (draggingWindow) {
-            if (dropTargetWsId >= 0) {
+            if (dropTargetWsName !== "") {
+                moveWindowToWorkspaceName(draggingWindow, dropTargetWsName);
+            } else if (dropTargetWsId >= 0) {
                 moveWindowToWorkspace(draggingWindow, dropTargetWsId);
             } else {
                 createWorkspaceWithWindow(draggingWindow);
@@ -358,6 +382,7 @@ Singleton {
         searchQuery = "";
         selectedCardIndex = 0;
         selectedWindowIndex = 0;
+        expanded = (openMode === 2);
         customWorkspaceOrder = [];
         cancelDrag();
     }
@@ -498,7 +523,17 @@ Singleton {
         }
     }
 
-    // Move a window to a destination workspace
+    Timer {
+        id: moveRefreshTimer
+
+        interval: 120
+        onTriggered: {
+            Hyprland.refreshWorkspaces();
+            Hyprland.refreshToplevels();
+        }
+    }
+
+    // Move a window to a destination workspace ID
     function moveWindowToWorkspace(toplevel: HyprlandToplevel, wsId: int): void {
         if (!toplevel) return;
         const addr = toplevel.address;
@@ -506,6 +541,19 @@ Singleton {
             Hypr.dispatch(Hypr.usingLua
                 ? `hl.dsp.window.move({ window = "address:0x${addr}", workspace = "${wsId}", silent = true })`
                 : `movetoworkspacesilent ${wsId},address:0x${addr}`);
+            moveRefreshTimer.restart();
+        }
+    }
+
+    // Move a window to a named workspace (such as "special:music")
+    function moveWindowToWorkspaceName(toplevel: HyprlandToplevel, wsName: string): void {
+        if (!toplevel || !wsName) return;
+        const addr = toplevel.address;
+        if (addr) {
+            Hypr.dispatch(Hypr.usingLua
+                ? `hl.dsp.window.move({ window = "address:0x${addr}", workspace = "${wsName}", silent = true })`
+                : `movetoworkspacesilent ${wsName},address:0x${addr}`);
+            moveRefreshTimer.restart();
         }
     }
 

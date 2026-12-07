@@ -18,6 +18,7 @@ ColumnLayout {
     required property BarPopouts.Wrapper popouts
     required property bool fullscreen
     readonly property int vPadding: Tokens.padding.large
+    property real workspacesTopY: Tokens.padding.large
 
     function closeTray(): void {
         if (!Config.bar.tray.compact)
@@ -134,6 +135,8 @@ ColumnLayout {
             DelegateChoice {
                 roleValue: "workspaces"
                 delegate: EntryWrapper {
+                    onYChanged: root.workspacesTopY = y
+
                     Workspaces {
                         objectName: "taskbarWorkspaces"
                         screen: root.screen

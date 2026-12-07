@@ -5,6 +5,7 @@ import Caelestia
 import qs.components.misc
 import qs.services
 import qs.modules.nexus
+import qs.modules.overview
 
 Scope {
     id: root
@@ -54,6 +55,8 @@ Scope {
             if (root.hasFullscreen)
                 return;
             const screenState = ShellState.forActive();
+            if (screenState.overview && OverviewState.shouldBlockDashboard)
+                return;
             screenState.dashboard = !screenState.dashboard;
         }
     }

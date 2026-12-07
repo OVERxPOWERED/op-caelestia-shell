@@ -64,13 +64,14 @@ StyledWindow {
         screenState.launcher = false;
         screenState.session = false;
         screenState.dashboard = false;
+        screenState.overview = false;
         panels.popouts.close();
     }
 
     name: "drawers"
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: (fsTransitionProg > 0 && contentItem.Config.general.showOverFullscreen) || (hasSpecialWorkspace && hasFullscreenOnNormalWs) ? WlrLayer.Overlay : WlrLayer.Top
-    WlrLayershell.keyboardFocus: screenState.launcher || screenState.session ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: screenState.launcher || screenState.session || screenState.overview ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     mask: hasFullscreen ? emptyRegion : regions
 
@@ -119,7 +120,7 @@ StyledWindow {
                 return false;
             const s = root.screenState;
             const conf = root.contentItem.Config;
-            if ((s.launcher && conf.launcher.enabled) || (s.session && conf.session.enabled) || (s.sidebar && conf.sidebar.enabled))
+            if ((s.launcher && conf.launcher.enabled) || (s.session && conf.session.enabled) || (s.sidebar && conf.sidebar.enabled) || s.overview)
                 return true;
             if (!conf.dashboard.showOnHover && s.dashboard && conf.dashboard.enabled)
                 return true;
@@ -133,6 +134,7 @@ StyledWindow {
             root.screenState.session = false;
             root.screenState.sidebar = false;
             root.screenState.dashboard = false;
+            root.screenState.overview = false;
             panels.popouts.hasCurrent = false;
             bar.closeTray();
         }
@@ -261,6 +263,17 @@ StyledWindow {
                 Anim {}
             }
         }
+
+        PanelBg {
+            id: overviewBg
+
+            property real extraWidth: panels.overviewWrapper.offsetScale < 1 ? 0.15 : 0
+
+            panel: panels.overviewWrapper
+            deformAmount: 0.15
+            x: panel.x + bar.implicitWidth - panels.overviewWrapper.actualWidth * extraWidth
+            implicitWidth: panel.width + panels.overviewWrapper.actualWidth * extraWidth
+        }
     }
 
     Interactions {
@@ -311,6 +324,9 @@ StyledWindow {
             }
             popouts.transform: Matrix4x4 {
                 matrix: popoutBg.deformMatrix
+            }
+            overviewWrapper.transform: Matrix4x4 {
+                matrix: overviewBg.deformMatrix
             }
         }
 

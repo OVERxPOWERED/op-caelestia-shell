@@ -4,11 +4,10 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Hyprland
-import Quickshell.Widgets
 import Caelestia.Config
 import qs.components
 import qs.components.controls
-import qs.components.effects
+import qs.components.images
 import qs.services
 import qs.utils
 import ".."
@@ -20,25 +19,23 @@ Item {
     required property HyprlandMonitor monitor
     required property int index
     property int cardIndex: index
-    // The grid shows the dragged workspace as a slot marker instead of a faded card
     property bool hideWhileDragged: false
-    property real baseWidth: 420
-    property real baseHeight: baseWidth * (9 / 16)
+    property real baseWidth: 260
+    property real customBaseHeight: -1
+    property real baseHeight: customBaseHeight > 0 ? customBaseHeight : baseWidth * (9 / 16)
+    property bool isAnimating: false
 
     readonly property bool isFocused: Hypr.focusedWorkspace?.id === modelData?.id
     readonly property bool isActiveOnMonitor: monitor?.activeWorkspace?.id === modelData?.id
     readonly property bool isSelected: OverviewState.selectedCardIndex === cardIndex
     readonly property var toplevels: OverviewState.getToplevelsForWorkspace(modelData?.id ?? 0)
 
-    // The window that was last active in this workspace (falls back to its first window)
     readonly property var activeToplevel: toplevels.find(t => `0x${t.address}` === modelData?.lastIpcObject?.lastwindow) ?? toplevels[0] ?? null
     readonly property string activeAppName: {
         const cls = activeToplevel?.lastIpcObject?.class ?? "";
         return DesktopEntries.heuristicLookup(cls)?.name || cls || activeToplevel?.title || "";
     }
 
-    // What to call the workspace: its own name if it has one, otherwise the app you were using in it.
-    // (Hyprland names a numbered workspace with its number, which used to show up as "2  2".)
     readonly property string label: {
         const raw = modelData?.name ?? "";
         const name = raw.startsWith("special:") ? raw.slice(8) : raw;
@@ -47,17 +44,16 @@ Item {
         return activeAppName || qsTr("Empty");
     }
 
-    signal clicked
-
-    implicitWidth: baseWidth
-    implicitHeight: baseHeight + 36
-
     readonly property bool isDropTarget: {
-        if (!OverviewState.isDragging || !OverviewState.draggingWindow || !modelData) return false;
+        if (!OverviewState.isDragging || !OverviewState.draggingWindow || !modelData)
+            return false;
         void OverviewState.scrollRevision;
         const pos = root.mapFromItem(null, OverviewState.dragGlobalX, OverviewState.dragGlobalY);
         return pos.x >= 0 && pos.x <= root.width && pos.y >= 0 && pos.y <= root.height;
     }
+
+    signal clicked
+    signal windowActivated
 
     onIsDropTargetChanged: {
         if (isDropTarget) {
@@ -67,21 +63,30 @@ Item {
         }
     }
 
+    implicitWidth: baseWidth
+    implicitHeight: baseHeight + 32
     opacity: (OverviewState.draggingWorkspace === root.modelData) ? (root.hideWhileDragged ? 0 : 0.35) : 1.0
-    scale: hoverHandler.hovered || isSelected || isDropTarget ? 1.03 : (isFocused ? 1.01 : 1.0)
-    Behavior on scale { Anim {} }
+    scale: (hoverHandler.hovered || isSelected || isDropTarget) ? 1.02 : 1.0
+
+    Behavior on scale {
+        NumberAnimation {
+            duration: 140
+            easing.type: Easing.OutCubic
+        }
+    }
+
     Behavior on opacity { Anim {} }
 
-    // Unified Card MouseArea for left-click focus/scroll and right-click workspace dragging (z: 0)
     MouseArea {
         id: cardMouseArea
+
+        property bool isDraggingWs: false
+        property point rightPressPos
+
         anchors.fill: parent
         z: 0
         preventStealing: isDraggingWs
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-
-        property bool isDraggingWs: false
-        property point rightPressPos
 
         onPressed: mouse => {
             if (mouse.button === Qt.RightButton) {
@@ -133,165 +138,110 @@ Item {
         }
     }
 
-    // Top Card Header
+    // Compact Card Header
     Item {
         id: header
+
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        height: 32
+        height: 28
 
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: Tokens.padding.extraSmall
-            anchors.rightMargin: Tokens.padding.extraSmall
-            spacing: Tokens.spacing.small
+            anchors.leftMargin: 2
+            anchors.rightMargin: 2
+            spacing: Tokens.spacing.extraSmall
 
-            // Workspace number badge
             StyledRect {
-                implicitWidth: 24
-                implicitHeight: 24
+                implicitWidth: 20
+                implicitHeight: 20
                 radius: Tokens.rounding.full
-                color: root.isFocused ? Colours.palette.m3primary : Colours.palette.m3surfaceContainerHigh
+                color: root.isFocused ? Colours.palette.m3primary : Colours.palette.m3surfaceContainerHighest
 
                 StyledText {
                     anchors.centerIn: parent
                     text: root.modelData?.id ?? ""
-                    font.pixelSize: 11
+                    font.pixelSize: 10
                     font.weight: Font.Bold
                     color: root.isFocused ? Colours.palette.m3onPrimary : Colours.palette.m3onSurface
                 }
             }
 
-            // Workspace Name
             StyledText {
-                Layout.maximumWidth: root.width * 0.42
+                Layout.fillWidth: true
                 text: root.label
                 elide: Text.ElideRight
-                font.pixelSize: 13
-                font.weight: Font.DemiBold
+                font.pixelSize: 12
+                font.weight: root.isFocused ? Font.Bold : Font.Medium
                 color: root.isFocused ? Colours.palette.m3primary : Colours.palette.m3onSurface
             }
 
-            // Focused / Active Status Pill inside Header
-            StyledRect {
-                implicitWidth: statusText.implicitWidth + 14
-                implicitHeight: 20
-                radius: Tokens.rounding.full
-                visible: root.isFocused || root.isActiveOnMonitor
-                color: root.isFocused ? Colours.palette.m3primaryContainer : Colours.palette.m3surfaceContainerHigh
-                border.width: 1
-                border.color: root.isFocused ? Colours.palette.m3primary : Colours.palette.m3outlineVariant
-
-                StyledText {
-                    id: statusText
-                    anchors.centerIn: parent
-                    text: root.isFocused ? qsTr("Focused") : qsTr("Active")
-                    font.pixelSize: 10
-                    font.weight: Font.Bold
-                    color: root.isFocused ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurfaceVariant
-                }
-            }
-
-            Item {
-                Layout.fillWidth: true
-            }
-
-            // Window count badge
-            Row {
-                spacing: Tokens.spacing.extraSmall
-                Layout.alignment: Qt.AlignVCenter
-
-                StyledText {
-                    text: root.toplevels.length
-                    font.pixelSize: 12
-                    color: Colours.palette.m3onSurfaceVariant
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-
-                MaterialIcon {
-                    text: "filter_none"
-                    fontStyle: Tokens.font.icon.small
-                    color: Colours.palette.m3onSurfaceVariant
-                    anchors.verticalCenter: parent.verticalCenter
-                }
+            StyledText {
+                text: root.toplevels.length
+                font.pixelSize: 11
+                color: Colours.palette.m3onSurfaceVariant
             }
         }
     }
 
-    // Main Card Body (16:9 Screen Preview Area) with rounded clipping
-    StyledRect {
+    // Workspace Preview Body
+    Item {
         id: cardBody
 
         anchors.top: header.bottom
-        anchors.topMargin: Tokens.padding.extraSmall
+        anchors.topMargin: 4
         anchors.left: parent.left
         anchors.right: parent.right
         height: root.baseHeight
-        radius: Tokens.rounding.large
+        clip: true
 
-        color: Colours.layer(Colours.palette.m3surfaceContainer, 0)
-        border.width: root.isDropTarget ? 2.5 : (root.isFocused ? 2 : 0)
-        border.color: Colours.palette.m3primary
-        antialiasing: true
+        CachingImage {
+            id: wallPreview
 
-        GlassRim {
-            z: 10
-            radius: cardBody.radius
-            deepBevel: true
-            visible: !root.isDropTarget && !root.isFocused && width > 0 && height > 0
+            anchors.fill: parent
+            path: Wallpapers.currentPoster
+            sourceSize: Qt.size(Math.round(root.baseWidth * 2), Math.round(root.baseHeight * 2))
         }
 
-        Behavior on border.color { CAnim {} }
-        Behavior on border.width { Anim {} }
+        Item {
+            id: innerViewport
 
-        // Curved Content Wrapper (z: 1)
-        ClippingWrapperRectangle {
             anchors.fill: parent
-            anchors.margins: 1
-            z: 1
-            color: "transparent"
-            radius: Tokens.rounding.large
+            anchors.margins: 3
+            z: 2
 
-            Item {
-                anchors.fill: parent
+            Repeater {
+                model: root.toplevels
 
-                // Wallpaper preview inside desktop card
-                Image {
-                    id: wallPreview
-                    anchors.fill: parent
-                    source: Wallpapers.currentPoster ? `file://${Wallpapers.currentPoster}` : ""
-                    fillMode: Image.PreserveAspectCrop
-                    opacity: 0.35
-                    asynchronous: true
-                }
-
-                // Miniature windows viewport (z: 2)
-                Item {
-                    id: innerViewport
-                    anchors.fill: parent
-                    anchors.margins: Tokens.padding.extraSmall
-                    z: 2
-
-                    Repeater {
-                        model: root.toplevels
-
-                        MiniWindow {
-                            monitor: root.monitor
-                            cardWidth: innerViewport.width
-                            cardHeight: innerViewport.height
-                        }
-                    }
+                MiniWindow {
+                    monitor: root.monitor
+                    cardWidth: innerViewport.width
+                    cardHeight: innerViewport.height
+                    isFocusedWorkspace: root.isFocused
+                    isAnimating: root.isAnimating
+                    onWindowActivated: root.windowActivated()
                 }
             }
         }
 
-        // Drop cue while a window is dragged over this workspace
+        Rectangle {
+            anchors.fill: parent
+            z: 10
+            color: "transparent"
+            radius: Tokens.rounding.medium
+            border.width: root.isDropTarget || root.isFocused ? 2 : 1
+            border.color: root.isDropTarget || root.isFocused
+                ? Colours.palette.m3primary
+                : Colours.palette.m3outlineVariant
+            antialiasing: true
+        }
+
         StyledRect {
             anchors.fill: parent
             z: 3
-            radius: Tokens.rounding.large
-            color: Colours.layer(Colours.palette.m3primaryContainer, 0.55)
+            radius: Tokens.rounding.medium
+            color: Qt.alpha(Colours.palette.m3primaryContainer, 0.72)
             opacity: root.isDropTarget ? 1 : 0
             visible: opacity > 0
 
@@ -299,19 +249,19 @@ Item {
 
             ColumnLayout {
                 anchors.centerIn: parent
-                spacing: Tokens.spacing.extraSmall
+                spacing: 2
 
                 MaterialIcon {
                     Layout.alignment: Qt.AlignHCenter
                     text: "drive_file_move"
-                    fontStyle: Tokens.font.icon.large
+                    fontStyle: Tokens.font.icon.medium
                     color: Colours.palette.m3onPrimaryContainer
                 }
 
                 StyledText {
                     Layout.alignment: Qt.AlignHCenter
                     text: qsTr("Move here")
-                    font.pixelSize: 13
+                    font.pixelSize: 11
                     font.weight: Font.DemiBold
                     color: Colours.palette.m3onPrimaryContainer
                 }

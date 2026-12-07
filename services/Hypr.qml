@@ -53,7 +53,9 @@ Singleton {
     }
 
     function cycleSpecialWorkspace(direction: string): void {
-        const openSpecials = workspaces.values.filter(w => w.name.startsWith("special:") && w.lastIpcObject.windows > 0);
+        const openSpecials = workspaces.values
+            .filter(w => w.name.startsWith("special:") && w.lastIpcObject.windows > 0)
+            .sort((a, b) => a.name.localeCompare(b.name));
 
         if (openSpecials.length === 0)
             return;
@@ -64,11 +66,11 @@ Singleton {
             if (lastSpecialWorkspace) {
                 const workspace = workspaces.values.find(w => w.name === lastSpecialWorkspace);
                 if (workspace && workspace.lastIpcObject.windows > 0) {
-                    focusWorkspace(lastSpecialWorkspace);
+                    toggleSpecial(trimWsName(lastSpecialWorkspace));
                     return;
                 }
             }
-            focusWorkspace(openSpecials[0].name);
+            toggleSpecial(trimWsName(openSpecials[0].name));
             return;
         }
 
@@ -82,7 +84,7 @@ Singleton {
                 nextIndex = (currentIndex - 1 + openSpecials.length) % openSpecials.length;
         }
 
-        focusWorkspace(openSpecials[nextIndex].name);
+        toggleSpecial(trimWsName(openSpecials[nextIndex].name));
     }
 
     function monitorNames(): list<string> {

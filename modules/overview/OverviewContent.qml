@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Widgets
 import Quickshell.Hyprland
 import Caelestia.Config
 import qs.components
@@ -14,128 +13,222 @@ Item {
     id: root
 
     required property ShellScreen screen
-    signal closeRequested
+    property real maxAvailableWidth: 1280
+    property real maxAvailableHeight: 680
 
     readonly property HyprlandMonitor monitor: Hypr.monitorFor(screen)
+    readonly property bool isSearching: OverviewState.searchQuery.trim().length > 0
+    readonly property bool showingAllWindows: isSearching || OverviewState.activeTab === 2
+    readonly property bool canExpand: OverviewState.openMode !== 1
+    readonly property bool canCollapse: OverviewState.openMode !== 2
+    readonly property bool isExpanded: showingAllWindows || (canExpand && (OverviewState.expanded || OverviewState.openMode === 2))
 
+    readonly property real targetWidth: {
+        if (root.showingAllWindows)
+            return Math.min(root.maxAvailableWidth, 1080);
+        const contentW = root.isExpanded
+            ? Math.max(720, rail.preferredExpandedWidth)
+            : rail.compactWidth;
+        return Math.min(root.maxAvailableWidth, contentW);
+    }
+
+    readonly property real targetHeight: {
+        const shelfH = specialShelf.visible ? (specialShelf.implicitHeight + Tokens.spacing.small) : 0;
+        const bodyH = root.showingAllWindows
+            ? Math.min(root.maxAvailableHeight - 80, 460)
+            : (root.isExpanded ? rail.preferredExpandedHeight : rail.preferredVerticalHeight);
+        return Math.min(root.maxAvailableHeight, header.implicitHeight + shelfH + bodyH + Tokens.spacing.small * 2);
+    }
+
+    signal closeRequested
+
+    implicitWidth: targetWidth
+    implicitHeight: targetHeight
     focus: true
 
-    Keys.onEscapePressed: event => {
-        event.accepted = true;
-        root.closeRequested();
-    }
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Escape) {
+            event.accepted = true;
+            if (OverviewState.searchQuery.length > 0) {
+                OverviewState.searchQuery = "";
+            } else {
+                root.closeRequested();
+            }
+            return;
+        }
 
-    Keys.onLeftPressed: event => {
-        event.accepted = true;
-        if (OverviewState.activeTab === 0) {
+        if (event.key === Qt.Key_Tab) {
+            event.accepted = true;
+            if (!root.showingAllWindows) {
+                if (!OverviewState.expanded && root.canExpand)
+                    OverviewState.expanded = true;
+                else if (OverviewState.expanded && root.canCollapse)
+                    OverviewState.expanded = false;
+            }
+            return;
+        }
+
+        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            event.accepted = true;
+            if (root.showingAllWindows) {
+                const matches = OverviewState.getAllToplevels(OverviewState.searchQuery);
+                if (matches.length > 0) {
+                    const idx = Math.max(0, Math.min(matches.length - 1, OverviewState.selectedWindowIndex));
+                    OverviewState.focusWindow(matches[idx], () => root.closeRequested());
+                }
+            } else {
+                root.closeRequested();
+            }
+            return;
+        }
+
+        if (event.key === Qt.Key_Right && !OverviewState.expanded && !root.showingAllWindows && root.canExpand) {
+            event.accepted = true;
+            OverviewState.expanded = true;
+            return;
+        }
+
+        if (event.key === Qt.Key_Left && OverviewState.expanded && !root.showingAllWindows && root.canCollapse) {
+            event.accepted = true;
+            OverviewState.expanded = false;
+            return;
+        }
+
+        if (event.key === Qt.Key_Up && !root.isExpanded) {
+            event.accepted = true;
             const workspaces = OverviewState.getNormalWorkspaces(root.monitor);
             if (workspaces.length > 0) {
                 const curIdx = workspaces.findIndex(w => w.id === Hypr.focusedWorkspace?.id);
-                if (curIdx > 0) {
+                if (curIdx > 0)
                     OverviewState.focusWorkspace(workspaces[curIdx - 1].id);
-                }
             }
+            return;
         }
-    }
 
-    Keys.onRightPressed: event => {
-        event.accepted = true;
-        if (OverviewState.activeTab === 0) {
+        if (event.key === Qt.Key_Down && !root.isExpanded) {
+            event.accepted = true;
             const workspaces = OverviewState.getNormalWorkspaces(root.monitor);
             if (workspaces.length > 0) {
                 const curIdx = workspaces.findIndex(w => w.id === Hypr.focusedWorkspace?.id);
-                if (curIdx >= 0 && curIdx < workspaces.length - 1) {
+                if (curIdx >= 0 && curIdx < workspaces.length - 1)
                     OverviewState.focusWorkspace(workspaces[curIdx + 1].id);
-                }
+            }
+            return;
+        }
+
+        if (event.key === Qt.Key_Left && root.showingAllWindows) {
+            event.accepted = true;
+            OverviewState.selectedWindowIndex = Math.max(0, OverviewState.selectedWindowIndex - 1);
+            return;
+        }
+
+        if (event.key === Qt.Key_Right && root.showingAllWindows) {
+            event.accepted = true;
+            const count = OverviewState.getAllToplevels(OverviewState.searchQuery).length;
+            if (count > 0)
+                OverviewState.selectedWindowIndex = Math.min(count - 1, OverviewState.selectedWindowIndex + 1);
+            return;
+        }
+
+        if (event.key === Qt.Key_Backspace && OverviewState.searchQuery.length > 0) {
+            event.accepted = true;
+            OverviewState.searchQuery = OverviewState.searchQuery.slice(0, -1);
+            OverviewState.selectedWindowIndex = 0;
+            return;
+        }
+
+        const cleanMods = Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier;
+        if ((event.modifiers & cleanMods) === 0 && event.text && event.text.length > 0 && event.text >= " ") {
+            event.accepted = true;
+            OverviewState.searchQuery += event.text;
+            OverviewState.selectedWindowIndex = 0;
+            header.focusSearch();
+        }
+    }
+
+    Behavior on implicitWidth {
+        Anim {}
+    }
+
+    Behavior on implicitHeight {
+        Anim {}
+    }
+
+    // Strict horizontal drag-to-expand / drag-to-collapse across the drawer (never triggers on vertical scroll)
+    MouseArea {
+        property point pressGlobalPos
+        property bool handledDrag
+        property bool lockedOut
+
+        anchors.fill: parent
+        z: 0
+        acceptedButtons: Qt.LeftButton
+        propagateComposedEvents: true
+
+        onPressed: mouse => {
+            pressGlobalPos = mapToItem(null, mouse.x, mouse.y);
+            handledDrag = false;
+            lockedOut = false;
+            mouse.accepted = false;
+        }
+
+        onPositionChanged: mouse => {
+            if (!pressed || OverviewState.isDragging || root.showingAllWindows || lockedOut || handledDrag)
+                return;
+            const g = mapToItem(null, mouse.x, mouse.y);
+            const dx = g.x - pressGlobalPos.x;
+            const dy = g.y - pressGlobalPos.y;
+            if (Math.abs(dy) > 20 && Math.abs(dy) >= Math.abs(dx)) {
+                lockedOut = true;
+                return;
+            }
+            if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.8) {
+                handledDrag = true;
+                if (dx > 0 && !OverviewState.expanded && root.canExpand)
+                    OverviewState.expanded = true;
+                else if (dx < 0 && OverviewState.expanded && root.canCollapse)
+                    OverviewState.expanded = false;
+                else if (dx < 0 && !OverviewState.expanded)
+                    root.closeRequested();
             }
         }
     }
 
-    // Blurred Glassmorphic Backdrop
-    StyledRect {
-        id: bg
+    ColumnLayout {
         anchors.fill: parent
-        color: Colours.tPalette.m3surface
-        opacity: Colours.transparency.enabled ? 0.55 : 0.75
+        spacing: Tokens.spacing.small
 
-        TapHandler {
-            onTapped: root.focus = true
-        }
-    }
-
-    Item {
-        anchors.fill: parent
-
-        // 1. Top Header (Search & Tabs)
         Header {
             id: header
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
+
+            Layout.fillWidth: true
+            expanded: root.isExpanded
             onCloseRequested: root.closeRequested()
+            onFocusStageRequested: root.forceActiveFocus()
         }
 
-        // 2. Bottom Footer (Keys & Gestures)
-        NavigationFooter {
-            id: footer
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: Tokens.padding.medium
-        }
-
-        // 3. Middle Content Area (Switched by active tab)
         Item {
-            anchors.top: header.bottom
-            anchors.bottom: footer.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.topMargin: Tokens.padding.small
-            anchors.bottomMargin: Tokens.padding.small
-            clip: false
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: root.showingAllWindows
 
-            // Tab 0: Workspaces Carousel (Linear Mode)
-            WorkspaceCarousel {
-                anchors.centerIn: parent
-                width: parent.width
+            WorkspaceRail {
+                id: rail
+
+                anchors.fill: parent
                 monitor: root.monitor
-                visible: OverviewState.activeTab === 0 && !OverviewState.gridMode
+                expanded: root.isExpanded
+                visible: !root.showingAllWindows
                 opacity: visible ? 1.0 : 0.0
                 onCloseRequested: root.closeRequested()
 
                 Behavior on opacity { Anim {} }
             }
 
-            // Tab 0: Workspaces Grid (Grid Mode)
-            WorkspaceGrid {
-                anchors.centerIn: parent
-                width: parent.width
-                monitor: root.monitor
-                visible: OverviewState.activeTab === 0 && OverviewState.gridMode
-                opacity: visible ? 1.0 : 0.0
-                onCloseRequested: root.closeRequested()
-
-                Behavior on opacity { Anim {} }
-            }
-
-            // Tab 1: Special Scratchpads Carousel
-            SpecialCarousel {
-                anchors.centerIn: parent
-                width: parent.width
-                monitor: root.monitor
-                visible: OverviewState.activeTab === 1
-                opacity: visible ? 1.0 : 0.0
-                onCloseRequested: root.closeRequested()
-
-                Behavior on opacity { Anim {} }
-            }
-
-            // Tab 2: All Windows Grid
             AllWindowsGrid {
-                anchors.centerIn: parent
-                width: parent.width
+                anchors.fill: parent
                 monitor: root.monitor
-                visible: OverviewState.activeTab === 2
+                visible: root.showingAllWindows
                 opacity: visible ? 1.0 : 0.0
                 onCloseRequested: root.closeRequested()
 
@@ -143,102 +236,13 @@ Item {
             }
         }
 
-        // Global Drag Overlay following cursor
-        StyledRect {
-            id: dragOverlay
-            visible: OverviewState.isDragging
-            x: OverviewState.dragGlobalX - width / 2
-            y: OverviewState.dragGlobalY - height / 2
-            implicitWidth: OverviewState.draggingWorkspace ? 300 : 260
-            implicitHeight: 56
-            radius: Tokens.rounding.medium
-            color: Colours.layer(Colours.palette.m3surfaceContainerHighest, 1)
-            border.width: 2
-            border.color: Colours.palette.m3primary
-            opacity: 0.95
-            z: 9999
+        SpecialShelf {
+            id: specialShelf
 
-            RowLayout {
-                anchors.fill: parent
-                anchors.margins: Tokens.padding.small
-                spacing: Tokens.spacing.small
-
-                IconImage {
-                    source: OverviewState.dragIcon
-                    implicitWidth: 28
-                    implicitHeight: 28
-                    visible: source !== ""
-                }
-
-                MaterialIcon {
-                    text: OverviewState.draggingWorkspace ? "desktop_windows" : "web_asset"
-                    fontStyle: Tokens.font.icon.medium
-                    color: Colours.palette.m3primary
-                    visible: OverviewState.dragIcon === ""
-                }
-
-                StyledText {
-                    Layout.fillWidth: true
-                    text: OverviewState.dragTitle
-                    font: Tokens.font.body.medium
-                    elide: Text.ElideRight
-                    color: Colours.palette.m3onSurface
-                }
-
-                // Smart Action Target Badge
-                StyledRect {
-                    implicitWidth: actionLabel.implicitWidth + 16
-                    implicitHeight: 26
-                    radius: Tokens.rounding.full
-                    color: {
-                        if (OverviewState.draggingWindow) {
-                            return OverviewState.dropTargetWsId >= 0
-                                ? Colours.palette.m3primaryContainer
-                                : Colours.palette.m3secondaryContainer;
-                        } else {
-                            const origin = OverviewState.dragOriginIndex;
-                            const target = OverviewState.dragTargetIndex;
-                            return (origin >= 0 && target >= 0 && origin !== target)
-                                ? Colours.palette.m3tertiaryContainer
-                                : Colours.palette.m3surfaceContainerHigh;
-                        }
-                    }
-
-                    StyledText {
-                        id: actionLabel
-                        anchors.centerIn: parent
-                        text: {
-                            if (OverviewState.draggingWindow) {
-                                return OverviewState.dropTargetWsId >= 0
-                                    ? `→ Ws ${OverviewState.dropTargetWsId}`
-                                    : `+ Ws ${OverviewState.nextAvailableWsId}`;
-                            } else if (OverviewState.draggingWorkspace) {
-                                const origin = OverviewState.dragOriginIndex;
-                                const target = OverviewState.dragTargetIndex;
-                                return (origin >= 0 && target >= 0 && origin !== target)
-                                    ? `→ Slot ${target + 1}`
-                                    : qsTr("Reorder");
-                            }
-                            return "";
-                        }
-                        font.pixelSize: 11
-                        font.weight: Font.Bold
-                        color: {
-                            if (OverviewState.draggingWindow) {
-                                return OverviewState.dropTargetWsId >= 0
-                                    ? Colours.palette.m3onPrimaryContainer
-                                    : Colours.palette.m3onSecondaryContainer;
-                            } else {
-                                const origin = OverviewState.dragOriginIndex;
-                                const target = OverviewState.dragTargetIndex;
-                                return (origin >= 0 && target >= 0 && origin !== target)
-                                    ? Colours.palette.m3onTertiaryContainer
-                                    : Colours.palette.m3onSurface;
-                            }
-                        }
-                    }
-                }
-            }
+            Layout.fillWidth: true
+            monitor: root.monitor
+            compact: !root.isExpanded
+            onCloseRequested: root.closeRequested()
         }
     }
 }

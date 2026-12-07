@@ -14,121 +14,126 @@ Item {
     id: root
 
     required property HyprlandMonitor monitor
-    signal closeRequested
+    property bool isAnimating: false
+    property bool _initialCentered: false
 
     readonly property var workspaces: OverviewState.getNormalWorkspaces(monitor)
-    readonly property real cardWidth: 420
-    readonly property real cardSpacing: Tokens.spacing.large
-    readonly property real sidePadding: Math.max(Tokens.padding.large, (root.width - cardWidth) / 2)
-
-    implicitWidth: parent.width
-    implicitHeight: 360
-
-    function centerFocusedWorkspace(): void {
-        const focusedId = Hypr.focusedWorkspace?.id;
-        const idx = root.workspaces.findIndex(w => w && w.id === focusedId);
-        if (idx >= 0) {
-            const targetX = idx * (cardWidth + cardSpacing);
-            flickable.contentX = Math.max(0, Math.min(Math.max(0, flickable.contentWidth - flickable.width), targetX));
-        } else {
-            flickable.contentX = 0;
-        }
-    }
-
-    Component.onCompleted: Qt.callLater(centerFocusedWorkspace)
-
-    readonly property real edgeZoneWidth: 140
+    readonly property real screenRatio: (monitor && monitor.width > 0 && monitor.height > 0) ? (monitor.height / monitor.width) : (9 / 16)
+    readonly property real cardHeight: Math.max(116, Math.min(152, root.height - 40))
+    readonly property real cardWidth: Math.round(cardHeight / screenRatio)
+    readonly property real cardSpacing: Tokens.spacing.medium
+    readonly property real totalRowWidth: (root.workspaces.length + 1) * root.cardWidth + root.workspaces.length * root.cardSpacing
+    readonly property real sidePadding: Math.max(Tokens.padding.small, (root.width - totalRowWidth) / 2)
+    readonly property real edgeZoneWidth: 96
     readonly property real maxContentX: Math.max(0, flickable.contentWidth - flickable.width)
-
-    // Cursor position in carousel coordinates
     readonly property real cursorLocalX: (OverviewState.isDragging && root.visible)
         ? root.mapFromItem(null, OverviewState.dragGlobalX, 0).x
         : -1
-
-    // Dynamic scroll factors (0.0 to 1.0) with quadratic/power curve acceleration
     readonly property real leftScrollFactor: {
         if (!OverviewState.isDragging || cursorLocalX < 0 || cursorLocalX > edgeZoneWidth || flickable.contentX <= 0)
             return 0;
         return Math.max(0, Math.min(1, (edgeZoneWidth - cursorLocalX) / edgeZoneWidth));
     }
-
     readonly property real rightScrollFactor: {
         if (!OverviewState.isDragging || cursorLocalX < (root.width - edgeZoneWidth) || flickable.contentX >= maxContentX)
             return 0;
         return Math.max(0, Math.min(1, (cursorLocalX - (root.width - edgeZoneWidth)) / edgeZoneWidth));
     }
-
     readonly property bool isEdgeScrollingLeft: leftScrollFactor > 0
     readonly property bool isEdgeScrollingRight: rightScrollFactor > 0
     readonly property bool isEdgeScrolling: isEdgeScrollingLeft || isEdgeScrollingRight
 
+    signal closeRequested
+
+    function ensureFocusedVisible(): void {
+        if (flickable.width <= 0)
+            return;
+        if (root.totalRowWidth <= flickable.width) {
+            flickable.contentX = 0;
+            return;
+        }
+        const focusedId = Hypr.focusedWorkspace?.id;
+        const idx = root.workspaces.findIndex(w => w && w.id === focusedId);
+        if (idx >= 0) {
+            const cardCenter = root.sidePadding + idx * (root.cardWidth + root.cardSpacing) + root.cardWidth / 2;
+            const targetX = cardCenter - flickable.width / 2;
+            flickable.contentX = Math.max(0, Math.min(root.maxContentX, targetX));
+        }
+    }
+
     function updateDragSlot(): void {
-        if (!OverviewState.draggingWorkspace || root.workspaces.length === 0) return;
+        if (!OverviewState.draggingWorkspace || root.workspaces.length === 0)
+            return;
         const posInContainer = container.mapFromItem(null, OverviewState.dragGlobalX, 0).x;
         const step = root.cardWidth + root.cardSpacing;
         const relativeX = posInContainer - root.sidePadding;
         let slot = Math.floor((relativeX + root.cardSpacing / 2) / step);
         slot = Math.max(0, Math.min(root.workspaces.length - 1, slot));
-        if (slot !== OverviewState.dragTargetIndex) {
+        if (slot !== OverviewState.dragTargetIndex)
             OverviewState.dragTargetIndex = slot;
+    }
+
+    implicitWidth: parent ? parent.width : 0
+    implicitHeight: 200
+
+    onWidthChanged: {
+        if (width > 0 && !_initialCentered) {
+            ensureFocusedVisible();
+            _initialCentered = true;
         }
     }
+    onWorkspacesChanged: Qt.callLater(ensureFocusedVisible)
 
     Timer {
         id: edgeScrollTimer
+
         interval: 16
         running: root.isEdgeScrolling
         repeat: true
         onTriggered: {
             if (root.leftScrollFactor > 0) {
-                const speed = 920 * Math.pow(root.leftScrollFactor, 1.4);
+                const speed = 780 * Math.pow(root.leftScrollFactor, 1.4);
                 flickable.contentX = Math.max(0, flickable.contentX - speed * 0.016);
             } else if (root.rightScrollFactor > 0) {
-                const speed = 920 * Math.pow(root.rightScrollFactor, 1.4);
+                const speed = 780 * Math.pow(root.rightScrollFactor, 1.4);
                 flickable.contentX = Math.min(root.maxContentX, flickable.contentX + speed * 0.016);
             }
+            OverviewState.scrollRevision++;
             root.updateDragSlot();
         }
     }
 
     Connections {
-        target: Hypr
         function onFocusedWorkspaceChanged(): void {
-            root.centerFocusedWorkspace();
+            root.ensureFocusedVisible();
         }
+
+        target: Hypr
     }
 
     Connections {
-        target: root
-        function onWorkspacesChanged(): void {
-            Qt.callLater(root.centerFocusedWorkspace);
-        }
-    }
-
-    Connections {
-        target: OverviewState
         function onDragGlobalXChanged(): void {
             root.updateDragSlot();
         }
+
+        target: OverviewState
     }
 
     Flickable {
         id: flickable
-        anchors.top: parent.top
-        anchors.bottom: pagination.top
-        anchors.bottomMargin: Tokens.padding.medium
-        anchors.left: parent.left
-        anchors.right: parent.right
-        contentWidth: root.sidePadding * 2 + (root.workspaces.length + 1) * (root.cardWidth + root.cardSpacing)
+
+        anchors.fill: parent
+        contentWidth: Math.max(width, root.sidePadding * 2 + root.totalRowWidth)
         contentHeight: height
-        clip: false
+        clip: true
         boundsBehavior: Flickable.StopAtBounds
         interactive: !OverviewState.isDragging
 
         Behavior on contentX {
-            enabled: !flickable.dragging && !root.isEdgeScrolling && !OverviewState.isDragging
+            enabled: root._initialCentered && !flickable.dragging && !root.isEdgeScrolling && !OverviewState.isDragging
+
             NumberAnimation {
-                duration: 250
+                duration: 200
                 easing.type: Easing.OutCubic
             }
         }
@@ -142,6 +147,7 @@ Item {
 
         Item {
             id: container
+
             width: flickable.contentWidth
             height: flickable.height
 
@@ -150,9 +156,6 @@ Item {
 
                 WorkspaceCard {
                     id: cardItem
-                    baseWidth: root.cardWidth
-                    monitor: root.monitor
-                    cardIndex: index
 
                     readonly property int visualIndex: OverviewState.getVisualIndex(
                         index,
@@ -161,42 +164,50 @@ Item {
                         OverviewState.draggingWorkspace !== null
                     )
 
+                    baseWidth: root.cardWidth
+                    customBaseHeight: root.cardHeight
+                    monitor: root.monitor
+                    cardIndex: index
+                    isAnimating: root.isAnimating
+
                     x: root.sidePadding + visualIndex * (root.cardWidth + root.cardSpacing)
                     anchors.verticalCenter: container.verticalCenter
-
-                    Behavior on x {
-                        NumberAnimation {
-                            duration: 220
-                            easing.type: Easing.OutCubic
-                        }
-                    }
 
                     onClicked: {
                         OverviewState.focusWorkspace(modelData.id, () => root.closeRequested());
                     }
+                    onWindowActivated: root.closeRequested()
+
+                    Behavior on x {
+                        NumberAnimation {
+                            duration: 200
+                            easing.type: Easing.OutCubic
+                        }
+                    }
                 }
             }
 
-            // Dedicated "+" New Workspace Placeholder Card
+            // Compact "+" New Workspace Card at the end of the strip
             StyledRect {
                 id: newWsCard
-                x: root.sidePadding + root.workspaces.length * (root.cardWidth + root.cardSpacing)
-                anchors.verticalCenter: container.verticalCenter
-                width: root.cardWidth
-                height: root.cardWidth * (9 / 16) + 36
-                radius: Tokens.rounding.large
 
                 readonly property bool isDropTarget: {
-                    if (!OverviewState.isDragging || !OverviewState.draggingWindow) return false;
+                    if (!OverviewState.isDragging || !OverviewState.draggingWindow)
+                        return false;
                     const pos = newWsCard.mapFromItem(null, OverviewState.dragGlobalX, OverviewState.dragGlobalY);
                     return pos.x >= 0 && pos.x <= width && pos.y >= 0 && pos.y <= height;
                 }
 
+                x: root.sidePadding + root.workspaces.length * (root.cardWidth + root.cardSpacing)
+                y: (container.height - (root.cardHeight + 32)) / 2 + 32
+                width: root.cardWidth
+                height: root.cardHeight
+                radius: Tokens.rounding.medium
                 scale: isDropTarget ? 1.03 : (hoverHandler.hovered ? 1.01 : 1.0)
                 color: isDropTarget
-                    ? Colours.layer(Colours.palette.m3primaryContainer, 0.4)
-                    : (hoverHandler.hovered ? Colours.layer(Colours.palette.m3surfaceContainerHigh, 0.4) : Colours.layer(Colours.palette.m3surfaceContainer, 0))
-                border.width: isDropTarget ? 2.5 : 1.5
+                    ? Qt.alpha(Colours.palette.m3primaryContainer, 0.72)
+                    : (hoverHandler.hovered ? Colours.palette.m3surfaceContainerHighest : Colours.palette.m3surfaceContainerHigh)
+                border.width: isDropTarget ? 2 : 1
                 border.color: isDropTarget ? Colours.palette.m3primary : Colours.palette.m3outlineVariant
 
                 Behavior on scale { Anim {} }
@@ -204,21 +215,21 @@ Item {
                 Behavior on border.color { CAnim {} }
                 Behavior on x {
                     NumberAnimation {
-                        duration: 250
+                        duration: 200
                         easing.type: Easing.OutCubic
                     }
                 }
 
                 ColumnLayout {
                     anchors.centerIn: parent
-                    spacing: Tokens.spacing.small
+                    spacing: Tokens.spacing.extraSmall
 
                     StyledRect {
                         Layout.alignment: Qt.AlignHCenter
-                        implicitWidth: 44
-                        implicitHeight: 44
+                        implicitWidth: 34
+                        implicitHeight: 34
                         radius: Tokens.rounding.full
-                        color: newWsCard.isDropTarget ? Colours.palette.m3primary : Colours.palette.m3surfaceContainerHigh
+                        color: newWsCard.isDropTarget ? Colours.palette.m3primary : Colours.palette.m3surfaceContainer
 
                         MaterialIcon {
                             anchors.centerIn: parent
@@ -231,18 +242,11 @@ Item {
                     StyledText {
                         Layout.alignment: Qt.AlignHCenter
                         text: newWsCard.isDropTarget
-                            ? qsTr("Drop to create Workspace %1").arg(OverviewState.nextAvailableWsId)
-                            : qsTr("New Workspace (%1)").arg(OverviewState.nextAvailableWsId)
+                            ? qsTr("Drop → Ws %1").arg(OverviewState.nextAvailableWsId)
+                            : qsTr("New (%1)").arg(OverviewState.nextAvailableWsId)
                         font.weight: Font.DemiBold
-                        font.pixelSize: 13
+                        font.pixelSize: 12
                         color: newWsCard.isDropTarget ? Colours.palette.m3primary : Colours.palette.m3onSurface
-                    }
-
-                    StyledText {
-                        Layout.alignment: Qt.AlignHCenter
-                        text: qsTr("Drop window here, or click to create")
-                        font.pixelSize: 11
-                        color: Colours.palette.m3outline
                     }
                 }
 
@@ -262,88 +266,65 @@ Item {
         }
     }
 
-    // Pagination Dots
-    Row {
-        id: pagination
-        anchors.bottom: parent.bottom
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottomMargin: Tokens.padding.small
-        spacing: Tokens.spacing.small
-        visible: root.workspaces.length > 1
-
-        Repeater {
-            model: root.workspaces.length
-
-            StyledRect {
-                required property int index
-                implicitWidth: (Hypr.focusedWorkspace?.id === root.workspaces[this.index]?.id) ? 18 : 6
-                implicitHeight: 6
-                radius: Tokens.rounding.full
-                color: (Hypr.focusedWorkspace?.id === root.workspaces[this.index]?.id) ? Colours.palette.m3primary : Colours.palette.m3surfaceContainerHighest
-
-                Behavior on implicitWidth { Anim {} }
-                Behavior on color { CAnim {} }
-            }
-        }
-    }
-
     // Left Edge Glow Indicator
     Rectangle {
         id: leftEdgeGlow
+
         anchors.left: parent.left
         anchors.top: flickable.top
         anchors.bottom: flickable.bottom
-        width: 90
+        width: 64
         z: 20
         enabled: false
         visible: opacity > 0
         opacity: root.isEdgeScrollingLeft ? (0.2 + 0.4 * root.leftScrollFactor) : 0.0
-        Behavior on opacity { NumberAnimation { duration: 180 } }
-
         gradient: Gradient {
             orientation: Gradient.Horizontal
+
             GradientStop { position: 0.0; color: Colours.palette.m3primary }
             GradientStop { position: 1.0; color: "transparent" }
         }
 
+        Behavior on opacity { NumberAnimation { duration: 180 } }
+
         MaterialIcon {
             anchors.left: parent.left
-            anchors.leftMargin: Tokens.padding.medium
+            anchors.leftMargin: Tokens.padding.small
             anchors.verticalCenter: parent.verticalCenter
             text: "chevron_left"
-            fontStyle: Tokens.font.icon.large
+            fontStyle: Tokens.font.icon.medium
             color: Colours.palette.m3onPrimary
-            opacity: 0.9
         }
     }
 
     // Right Edge Glow Indicator
     Rectangle {
         id: rightEdgeGlow
+
         anchors.right: parent.right
         anchors.top: flickable.top
         anchors.bottom: flickable.bottom
-        width: 90
+        width: 64
         z: 20
         enabled: false
         visible: opacity > 0
         opacity: root.isEdgeScrollingRight ? (0.2 + 0.4 * root.rightScrollFactor) : 0.0
-        Behavior on opacity { NumberAnimation { duration: 180 } }
-
         gradient: Gradient {
             orientation: Gradient.Horizontal
+
             GradientStop { position: 0.0; color: "transparent" }
             GradientStop { position: 1.0; color: Colours.palette.m3primary }
         }
 
+        Behavior on opacity { NumberAnimation { duration: 180 } }
+
         MaterialIcon {
             anchors.right: parent.right
-            anchors.rightMargin: Tokens.padding.medium
+            anchors.rightMargin: Tokens.padding.small
             anchors.verticalCenter: parent.verticalCenter
             text: "chevron_right"
-            fontStyle: Tokens.font.icon.large
+            fontStyle: Tokens.font.icon.medium
             color: Colours.palette.m3onPrimary
-            opacity: 0.9
         }
     }
 }

@@ -52,8 +52,8 @@ Item {
     readonly property real cardWidth: Math.min(420, (root.width - Tokens.padding.large * 4) / Math.max(1, Math.min(3, Math.floor(root.width / 440))))
     readonly property real cardSpacing: Tokens.spacing.large
 
-    implicitWidth: parent.width
-    implicitHeight: 400
+    implicitWidth: parent ? parent.width : 0
+    implicitHeight: parent ? parent.height : 400
 
     readonly property real cardHeight: root.cardWidth * (9 / 16) + 36
     readonly property real stepX: root.cardWidth + root.cardSpacing
@@ -241,6 +241,7 @@ Item {
                     onClicked: {
                         OverviewState.focusWorkspace(modelData.id, () => root.closeRequested());
                     }
+                    onWindowActivated: root.closeRequested()
                 }
             }
 

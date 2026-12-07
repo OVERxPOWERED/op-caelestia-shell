@@ -81,6 +81,13 @@ Region {
         width: panel.width * (1 - root.panels.popoutsWrapper.offsetScale)
     }
 
+    R {
+        panel: root.panels.overviewWrapper
+        y: 0
+        width: panel.width
+        height: panel.height + root.borderThickness
+    }
+
     component R: Region {
         required property Item panel
 

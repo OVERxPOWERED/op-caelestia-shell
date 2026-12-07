@@ -6,24 +6,39 @@ import Caelestia.Config
 import qs.components
 import qs.components.controls
 import qs.services
-import qs.modules.nexus.common
 import qs.modules.overview
+import qs.modules.nexus.common
 
 PageBase {
     id: root
 
     readonly property list<MenuItem> tabItems: [
         MenuItem {
-            text: qsTr("Workspaces carousel")
-            icon: "view_carousel"
-        },
-        MenuItem {
-            text: qsTr("Special scratchpads")
-            icon: "layers"
+            text: qsTr("Bar workspace drawer")
+            icon: "view_sidebar"
         },
         MenuItem {
             text: qsTr("All windows grid")
             icon: "grid_view"
+        }
+    ]
+
+    readonly property list<MenuItem> openModeItems: [
+        MenuItem {
+            text: qsTr("Compact, drag again to expand")
+            icon: "unfold_more_double"
+        },
+        MenuItem {
+            text: qsTr("Compact only")
+            icon: "view_agenda"
+        },
+        MenuItem {
+            text: qsTr("Expanded only")
+            icon: "view_column"
+        },
+        MenuItem {
+            text: qsTr("Compact or expanded by drag distance")
+            icon: "swipe_right"
         }
     ]
 
@@ -45,19 +60,30 @@ PageBase {
         SelectRow {
             first: true
             last: false
-            label: qsTr("Active tab")
-            subtext: qsTr("Initial view when opening the fullscreen overview")
+            label: qsTr("Active view")
+            subtext: qsTr("Initial view when opening the overview")
             menuItems: root.tabItems
-            active: root.tabItems[Math.max(0, Math.min(2, OverviewState.activeTab))]
-            onSelected: item => OverviewState.activeTab = root.tabItems.indexOf(item)
+            active: root.tabItems[OverviewState.activeTab === 2 ? 1 : 0]
+            onSelected: item => OverviewState.activeTab = root.tabItems.indexOf(item) === 1 ? 2 : 0
+        }
+
+        SelectRow {
+            first: false
+            last: false
+            label: qsTr("Drawer open behavior")
+            subtext: qsTr("Choose whether dragging from the bar opens compact, expanded, or scales with drag distance")
+            menuItems: root.openModeItems
+            active: root.openModeItems[Math.max(0, Math.min(3, OverviewState.openMode))]
+            onSelected: item => OverviewState.openMode = root.openModeItems.indexOf(item)
         }
 
         ToggleRow {
+            first: false
             last: true
-            text: qsTr("Grid layout for workspaces")
-            subtext: qsTr("Display workspaces in a 2D responsive grid instead of a carousel")
-            checked: OverviewState.gridMode
-            onToggled: OverviewState.gridMode = checked
+            text: qsTr("Block dashboard when expanded")
+            subtext: qsTr("Prevent the top dashboard from opening and closing the overview while expanded")
+            checked: OverviewState.blockDashboardWhenExpanded
+            onToggled: OverviewState.blockDashboardWhenExpanded = checked
         }
 
         // Integration & Controls
@@ -89,14 +115,14 @@ PageBase {
                     }
 
                     StyledText {
-                        text: qsTr("Shortcut toggle")
+                        text: qsTr("Shortcut & Bar gesture")
                         font: Tokens.font.body.medium
                     }
                 }
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: qsTr("Press your configured overview hotkey or run `caelestia ipc overview toggle` to open the taskview at any time.")
+                    text: qsTr("Drag right on the workspace indicator in the bar, press your overview hotkey, or run `caelestia ipc overview toggle`.")
                     color: Colours.palette.m3onSurfaceVariant
                     font: Tokens.font.body.small
                     wrapMode: Text.WordWrap

@@ -23,7 +23,6 @@ Singleton {
             "general:gaps_in": 0,
             "general:gaps_out": 0,
             "general:border_size": 1,
-            "decoration:rounding": 0,
             "general:allow_tearing": 1
         });
         Hypr.extras.batchMessage([

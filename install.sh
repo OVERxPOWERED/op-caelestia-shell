@@ -16,6 +16,7 @@ set -euo pipefail
 
 REPO_URL="https://github.com/OVERxPOWERED/op-caelestia-shell.git"
 AUR_DEPS=(caelestia-cli libcava ttf-rubik-vf)
+RECOMMENDED_DEPS=(xdg-desktop-portal-hyprland polkit-gnome power-profiles-daemon hyprsunset iw)
 
 YES=false DRY=false UNINSTALL=false KEYBINDS=false HYPR=true PKG=op-caelestia-shell-git
 for arg in "$@"; do
@@ -84,10 +85,14 @@ case " ${ID:-} ${ID_LIKE:-} " in
     *) die "This installer is for Arch-based systems (Arch, CachyOS, EndeavourOS). Found: ${PRETTY_NAME:-unknown}." ;;
 esac
 
-for cmd in pacman git sudo makepkg; do
-    command -v "$cmd" >/dev/null || die "$cmd is missing. Install it first: sudo pacman -S --needed base-devel git sudo"
+for cmd in pacman git sudo makepkg curl fakeroot gcc pkgconf; do
+    command -v "$cmd" >/dev/null || die "$cmd is missing. Install the prerequisites first: sudo pacman -S --needed base-devel git sudo curl"
 done
-ok "pacman, git, sudo and makepkg are available"
+ok "pacman, base-devel tools, git, sudo and curl are available"
+
+if [[ -e /var/lib/pacman/db.lck ]]; then
+    die "pacman database is locked (/var/lib/pacman/db.lck). Wait for any other package manager to finish, or remove a stale lock."
+fi
 
 if curl -fsI --max-time 10 https://github.com >/dev/null 2>&1; then ok "GitHub is reachable"; else warn "Could not reach github.com; the download will fail if you are offline."; fi
 
@@ -118,6 +123,7 @@ for h in paru yay; do
     if command -v "$h" >/dev/null; then helper="$h"; break; fi
 done
 mapfile -t missing_aur < <(pacman -T "${AUR_DEPS[@]}" || true)
+mapfile -t missing_rec < <(pacman -T "${RECOMMENDED_DEPS[@]}" || true)
 
 echo
 info "Plan"
@@ -126,10 +132,11 @@ if ((${#missing_aur[@]})); then
     if [[ -n "$helper" ]]; then echo "     installed with $helper"; else echo "     no AUR helper found: paru-bin would be installed first, with makepkg"; fi
 fi
 echo "  2. Build and install $PKG with makepkg (a few minutes; official dependencies come from pacman, with sudo)"
+echo "  3. Recommended extras missing: ${missing_rec[*]:-none missing}"
 if $HYPR; then
-    echo "  3. Hyprland setup: autostart and, if you want them, keybinds; shown in full and confirmed first, with a backup and a one-command undo"
+    echo "  4. Hyprland setup: autostart and, if you want them, keybinds; shown in full and confirmed first, with a backup and a one-command undo"
 else
-    echo "  3. Hyprland config: left alone (--no-hyprland)"
+    echo "  4. Hyprland config: left alone (--no-hyprland)"
 fi
 echo
 ask "Continue?" Y || { echo "Nothing changed."; exit 0; }
@@ -139,13 +146,19 @@ if ((${#missing_aur[@]})); then
     if [[ -z "$helper" ]]; then
         ask "Install the AUR helper paru-bin now (built with makepkg)?" Y || die "Install an AUR helper (paru or yay), or the packages ${missing_aur[*]} by hand, then run this again."
         work="$(mktemp -d)"
+        trap 'rm -rf "${work:-}"' EXIT
         run git clone --depth 1 https://aur.archlinux.org/paru-bin.git "$work/paru-bin"
-        $DRY || (cd "$work/paru-bin" && makepkg -si --needed)
+        paru_flags=(-si --needed)
+        $YES && paru_flags+=(--noconfirm)
+        $DRY || (cd "$work/paru-bin" && makepkg "${paru_flags[@]}")
         rm -rf "$work"
+        trap - EXIT
         helper=paru
     fi
     info "Installing the AUR packages: ${missing_aur[*]}"
-    run "$helper" -S --needed --asdeps "${missing_aur[@]}"
+    helper_flags=(-S --needed --asdeps)
+    $YES && helper_flags+=(--noconfirm)
+    run "$helper" "${helper_flags[@]}" "${missing_aur[@]}"
 fi
 
 # ---------------------------------------------------------------- the package
@@ -167,6 +180,17 @@ else
     (cd "$src/dist/arch/$PKG" && makepkg "${makeflags[@]}")
 fi
 
+# ---------------------------------------------------------------- recommended extras
+if ((${#missing_rec[@]})); then
+    echo
+    info "Recommended extras (portals, password prompt, power profiles, blue light, hotspot)"
+    if ask "Install missing recommended packages (${missing_rec[*]})?" Y; then
+        rec_flags=(-S --needed --asdeps)
+        $YES && rec_flags+=(--noconfirm)
+        run sudo pacman "${rec_flags[@]}" "${missing_rec[@]}" || warn "Some recommended packages were not installed; check Nexus > Doctor later."
+    fi
+fi
+
 # ---------------------------------------------------------------- Hyprland
 if $HYPR; then
     echo
@@ -182,6 +206,27 @@ if $HYPR; then
         fi
         $YES && args+=(--yes)
         /usr/bin/op-caelestia config apply "${args[@]}" || warn "The Hyprland setup was not applied; run \`op-caelestia config apply\` later."
+    fi
+fi
+
+# ---------------------------------------------------------------- verify
+if ! $DRY; then
+    echo
+    info "Verifying installation"
+    [[ -n "$(installed_pkg)" ]] || die "Package $PKG did not end up installed."
+    [[ -x /usr/bin/op-caelestia ]] || die "/usr/bin/op-caelestia is missing after install."
+    resolved="$(command -v op-caelestia || true)"
+    if [[ "$resolved" != "/usr/bin/op-caelestia" ]]; then
+        warn "PATH resolves \`op-caelestia\` to '${resolved:-nothing}' instead of /usr/bin/op-caelestia."
+    fi
+    if [[ ! -d /usr/lib/op-caelestia/qml/Caelestia || ! -d /usr/lib/op-caelestia/qml/M3Shapes ]]; then
+        die "Compiled QML plugin modules (Caelestia / M3Shapes) are missing from /usr/lib/op-caelestia/qml."
+    fi
+    ok "Package, launcher, and QML plugin files verified"
+
+    doctor_py="/usr/share/op-caelestia/scripts/doctor.py"
+    if [[ -f "$doctor_py" ]] && command -v python3 >/dev/null; then
+        python3 "$doctor_py" check --deps-only --summary || true
     fi
 fi
 

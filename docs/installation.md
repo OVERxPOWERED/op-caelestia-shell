@@ -10,13 +10,13 @@ OP-Caelestia Shell is a [Quickshell](https://quickshell.org) configuration plus 
 | Needed for | Packages |
 | --- | --- |
 | The shell itself | `quickshell` (0.3 or newer, Arch `extra`; `quickshell-git` also works), `hyprland` |
-| Building the plugin | `cmake`, `ninja`, `gcc`, `qt6-base`, `qt6-declarative`, `qt6-svg`, `qt6-imageformats`, `qt6-shadertools` |
-| Audio, media, system info | `pipewire`, `libpipewire`, `libcava` (AUR), `aubio`, `libqalculate`, `lm_sensors`, `power-profiles-daemon` |
-| Network, Bluetooth, displays | `networkmanager`, `bluez`, `python-dbus`, `python-gobject`, `brightnessctl`, `ddcutil` |
+| Building the plugin | `base-devel`, `cmake`, `ninja`, `qt6-base`, `qt6-declarative`, `qt6-svg`, `qt6-imageformats`, `qt6-5compat`, `qt6-multimedia`, `qt6-shadertools` |
+| Audio, media, system info | `pipewire`, `libpipewire`, `pipewire-pulse`, `wireplumber`, `libcava` (AUR), `aubio`, `libqalculate`, `lm_sensors`, `power-profiles-daemon` |
+| Network, Bluetooth, displays | `networkmanager`, `bluez`, `python-dbus`, `python-gobject`, `brightnessctl`, `ddcutil`, `iw` |
 | Wallpapers, colour schemes, screen recording | `caelestia-cli` (AUR). The shell calls it for `caelestia wallpaper`, `caelestia scheme` and `caelestia record` |
-| Clipboard, emoji picker and screenshots | `cliphist`, `wl-clipboard`, `python-pillow`, `swappy`, `slurp`, `grim` |
-| Fonts | `ttf-material-symbols-variable`, `ttf-rubik-vf` (AUR), `ttf-cascadia-code-nerd` |
-| Optional | `hyprmoncfg` (AUR, saved display layouts in Nexus > Display), `wtype` (voice typing text injection), `polkit-gnome`, `fprintd` (fingerprint), `howdy` (face unlock) |
+| Clipboard, emoji picker, keyboard layout and screenshots | `cliphist`, `wl-clipboard`, `python-pillow`, `swappy`, `slurp`, `grim`, `libxml2` |
+| Fonts | `fontconfig`, `ttf-material-symbols-variable`, `ttf-rubik-vf` (AUR), `ttf-cascadia-code-nerd` |
+| Optional | `xdg-desktop-portal-hyprland` (screen share / file pickers), `hyprmoncfg` (AUR, saved display layouts in Nexus > Display), `hyprsunset` (blue light filter), `wtype` (voice typing text injection), `polkit-gnome`, `fprintd` (fingerprint), `python-pymupdf` (PDFs in AI chat), `howdy` (face unlock) |
 
 ## Hyprland version
 
@@ -34,10 +34,12 @@ cd op-caelestia-shell
 
 What `./install.sh` does (asking before every step):
 
-1. Checks your Arch system, tools, and disk space.
+1. Checks your Arch system, `base-devel` build tools, `curl`, and disk space.
 2. Installs the required AUR packages (`caelestia-cli`, `libcava`, `ttf-rubik-vf`) using `paru` or `yay` (or builds `paru-bin` if you have neither).
 3. Builds and installs the shell as a real `pacman` package (`op-caelestia-shell-git`) into `/usr/share/op-caelestia`, `/usr/lib/op-caelestia`, and `/usr/bin/op-caelestia`.
-4. Offers to configure Hyprland autostart and suggested keybinds using `op-caelestia config apply` (writes `~/.config/hypr/op-caelestia.{lua,conf}` and adds one marked include block to your main config, with a backup and `op-caelestia config restore` to undo).
+4. Offers to install recommended official extras (`xdg-desktop-portal-hyprland`, `polkit-gnome`, `power-profiles-daemon`, `hyprsunset`, `iw`) if missing.
+5. Offers to configure Hyprland autostart and suggested keybinds using `op-caelestia config apply` (writes `~/.config/hypr/op-caelestia.{lua,conf}` and adds one marked include block to your main config, with a backup and `op-caelestia config restore` to undo).
+6. Verifies the installed package, QML plugin modules, and dependency checks (the same dependency checks are always available in **Nexus > Doctor**).
 
 Useful flags:
 
@@ -69,10 +71,10 @@ If you want to hack on QML/C++ directly from a git checkout instead of installin
 
 ```bash
 # 1. Install official repo and AUR dependencies
-sudo pacman -S --needed hyprland quickshell cmake ninja gcc qt6-base qt6-declarative qt6-svg qt6-imageformats qt6-shadertools \
-    pipewire libpipewire aubio libqalculate lm_sensors power-profiles-daemon networkmanager bluez \
-    python-dbus python-gobject python-pillow brightnessctl ddcutil cliphist wl-clipboard swappy slurp grim \
-    ttf-material-symbols-variable ttf-cascadia-code-nerd
+sudo pacman -S --needed base-devel hyprland quickshell cmake ninja qt6-base qt6-declarative qt6-svg qt6-imageformats qt6-5compat qt6-multimedia qt6-shadertools \
+    pipewire libpipewire pipewire-pulse wireplumber aubio libqalculate lm_sensors power-profiles-daemon networkmanager bluez \
+    python-dbus python-gobject python-pillow brightnessctl ddcutil cliphist wl-clipboard swappy slurp grim libxml2 \
+    fontconfig ttf-material-symbols-variable ttf-cascadia-code-nerd xdg-desktop-portal-hyprland polkit-gnome hyprsunset iw
 paru -S --needed caelestia-cli libcava ttf-rubik-vf
 
 # 2. Clone the shell

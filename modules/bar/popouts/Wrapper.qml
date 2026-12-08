@@ -149,7 +149,16 @@ Item {
                 anchors.fill: parent
                 nState.screen: root.screen
                 nState.animatingContainer: nexus.opacity < 1
-                nState.currentPageIdx: ["appearance", "network", "bluetooth", "audio"].indexOf(root.queuedMode)
+                nState.currentPageIdx: {
+                    const iconMap = ({
+                        appearance: "palette",
+                        network: "wifi",
+                        bluetooth: "devices_other",
+                        audio: "volume_up"
+                    });
+                    const targetIcon = iconMap[root.queuedMode];
+                    return targetIcon ? PageRegistry.pages.findIndex(p => p.icon === targetIcon) : -1;
+                }
                 onClose: root.close()
             }
         }

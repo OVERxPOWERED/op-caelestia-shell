@@ -21,6 +21,18 @@ QtObject {
             description: Tr.tr("Density, spacing and other opt-in visual options"),
             category: "appearance"
         },
+        {
+            label: Tr.tr("Shell assets"),
+            icon: "image",
+            description: Tr.tr("Logo, gifs, placeholder images"),
+            category: "appearance"
+        },
+        {
+            label: Tr.tr("Shell tokens"),
+            icon: "style",
+            description: Tr.tr("Rounding, spacing, font sizes and panel dimensions"),
+            category: "appearance"
+        },
 
         // Connectivity
         {

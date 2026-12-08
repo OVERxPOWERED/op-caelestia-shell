@@ -17,11 +17,13 @@ ConnectedRect {
     property real value
     property real maxValue: 1.0
     property bool disabled: false
+    property bool showReset: false
+
+    signal moved(value: real)
+    signal reset()
 
     enabled: !disabled
     opacity: disabled ? 0.45 : 1.0
-
-    signal moved(value: real)
 
     Layout.fillWidth: true
     implicitHeight: rowLayout.implicitHeight + rowLayout.anchors.margins + rowLayout.anchors.topMargin
@@ -37,6 +39,7 @@ ConnectedRect {
         MaterialIcon {
             id: icon
 
+            visible: text.length > 0
             color: Colours.palette.m3onSurfaceVariant
             fontStyle: Tokens.font.icon.medium
         }
@@ -62,6 +65,15 @@ ConnectedRect {
 
                     color: Colours.palette.m3outline
                     font: Tokens.font.body.small
+                }
+
+                IconButton {
+                    visible: root.showReset
+                    icon: "restart_alt"
+                    type: IconButton.Text
+                    implicitWidth: 24
+                    implicitHeight: 24
+                    onClicked: root.reset()
                 }
             }
 

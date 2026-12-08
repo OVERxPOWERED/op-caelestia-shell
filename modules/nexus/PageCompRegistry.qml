@@ -14,6 +14,7 @@ import qs.modules.nexus.pages.bluetooth
 import qs.modules.nexus.pages.network
 import qs.modules.nexus.pages.panels
 import qs.modules.nexus.pages.services
+import qs.modules.nexus.pages.tokens
 import qs.modules.nexus.pages.wallandstyle
 import qs.modules.nexus.pages.lock
 import qs.modules.nexus.pages.panels.taskbar
@@ -52,6 +53,37 @@ QtObject {
             StackPage {
                 Component {
                     LookAndFeelPage {}
+                }
+            }
+        },
+        Component {
+            // Shell assets
+            StackPage {
+                Component {
+                    AssetsPage {}
+                }
+            }
+        },
+        Component {
+            // Shell tokens
+            StackPage {
+                Component {
+                    TokensPage {}
+                }
+                Component {
+                    RoundingSpacingPage {}
+                }
+                Component {
+                    FontSizesPage {}
+                }
+                Component {
+                    BarDashboardPage {}
+                }
+                Component {
+                    WindowLockPage {}
+                }
+                Component {
+                    ShellElementsPage {}
                 }
             }
         },

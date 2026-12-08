@@ -170,6 +170,9 @@ def c_polkit():
     agents = procs(lambda a: re.search(r"polkit.*(agent|gnome|kde|lxqt|mate)|hyprpolkitagent|lxpolkit", os.path.basename(a[0]), re.I) is not None)
     if agents:
         return check("polkit", "Authentication prompts", "ok", "A polkit agent is running")
+    has_native = os.path.isfile(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "modules", "polkit", "PolkitModule.qml"))
+    if has_native and procs(lambda a: os.path.basename(a[0]) == "quickshell"):
+        return check("polkit", "Authentication prompts", "ok", "Built-in shell polkit agent is running")
     msg = "No polkit agent is running, so apps cannot ask for your password (mounting, system settings, some updates)"
     if os.access(POLKIT_AGENT, os.X_OK):
         return check("polkit", "Authentication prompts", "warn", msg, fix="polkit", fix_label="Start it",

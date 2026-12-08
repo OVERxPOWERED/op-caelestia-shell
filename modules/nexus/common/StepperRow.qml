@@ -18,11 +18,13 @@ ConnectedRect {
     property real to: 99
     property real stepSize: 1
     property bool disabled: false
+    property bool showReset: false
+
+    signal moved(value: real)
+    signal reset()
 
     enabled: !disabled
     opacity: disabled ? 0.45 : 1.0
-
-    signal moved(value: real)
 
     Layout.fillWidth: true
     implicitHeight: rowLayout.implicitHeight + rowLayout.anchors.margins * 2
@@ -56,6 +58,13 @@ ConnectedRect {
                 font: Tokens.font.label.small
                 elide: Text.ElideRight
             }
+        }
+
+        IconButton {
+            visible: root.showReset
+            icon: "restart_alt"
+            type: IconButton.Text
+            onClicked: root.reset()
         }
 
         StyledSpinBox {

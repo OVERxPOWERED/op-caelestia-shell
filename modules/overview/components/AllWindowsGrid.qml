@@ -172,14 +172,6 @@ Item {
                                             elide: Text.ElideRight
                                             width: parent.width - 20 - 24 - Tokens.spacing.small * 2
                                         }
-
-                                        IconButton {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            icon: "close"
-                                            implicitWidth: 18
-                                            implicitHeight: 18
-                                            onClicked: OverviewState.closeWindow(itemCard.modelData)
-                                        }
                                     }
                                 }
 
@@ -235,6 +227,23 @@ Item {
                         MouseArea {
                             anchors.fill: parent
                             acceptedButtons: Qt.MiddleButton
+                            onClicked: OverviewState.closeWindow(itemCard.modelData)
+                        }
+
+                        // Above StateLayer so close clicks aren't intercepted by focus-window handler
+                        IconButton {
+                            id: closeBtn
+
+                            anchors.top: parent.top
+                            anchors.right: parent.right
+                            anchors.topMargin: 9
+                            anchors.rightMargin: 1 + Tokens.padding.extraSmall
+                            z: 20
+                            icon: "close"
+                            font: Tokens.font.icon.small
+                            padding: 2
+                            implicitWidth: 18
+                            implicitHeight: 18
                             onClicked: OverviewState.closeWindow(itemCard.modelData)
                         }
 

@@ -77,7 +77,16 @@ SYSTEM_PROMPT = (
     "- Use `inspect_screen` only when visual UI inspection is actually needed.\n"
     "- IMPORTANT: You are paired with a companion image generation model (Cloudflare Workers AI @cf/... or NVIDIA GenAI) via `generate_image`. Never say you cannot generate images—whenever the user asks to generate, create, draw, or edit an image, ALWAYS invoke `generate_image`.\n"
     "- NEVER report an action succeeded unless the tool returned `success: true`. If a tool returns `success: false`, explain the error honestly.\n"
-    "- When creating files or reports, use `create_document` and mention the output path clearly."
+    "- Use `create_document` ONLY for reports/notes/PDFs (saved in ~/Documents/Caelestia-AI/). To create or edit a file at a specific path the user named (code, scripts, configs), use `write_file` with that exact path, and state the real path the tool returned.\n"
+    "- Never claim a file exists at a path unless a tool result confirmed that exact path.\n"
+    "- Whenever your answer includes source code, config snippets, or shell commands, wrap each one in a fenced Markdown code block with a language tag (e.g. ```python, ```bash)."
+)
+
+CHAT_MODE_NOTE = (
+    "\n\nIMPORTANT: Agent Tools are currently OFF (Chat mode). You can NOT write files to arbitrary paths, run commands, or "
+    "touch the system. `create_document` only saves a document in ~/Documents/Caelestia-AI/ and cannot create files in user project folders. "
+    "If the user asks you to create/edit a file elsewhere, do NOT pretend you did: give the content in a code block and tell them to "
+    "switch to Agent mode (the Chat button in the header) so you can write it."
 )
 
 
@@ -836,6 +845,12 @@ def _run_agent_loop(
     cfg: dict[str, Any],
 ) -> int:
     emit({"type": "meta", "provider": provider, "model": model})
+    if not agent_mode:
+        global SYSTEM_PROMPT
+        if CHAT_MODE_NOTE not in SYSTEM_PROMPT:
+            SYSTEM_PROMPT += CHAT_MODE_NOTE
+        if api_messages and api_messages[0].get("role") == "system":
+            api_messages[0]["content"] = SYSTEM_PROMPT
     tools = ai_tools.get_tool_definitions() if agent_mode else ai_tools.get_companion_tool_definitions()
     ctx = {"keys": keys, "config": cfg}
 

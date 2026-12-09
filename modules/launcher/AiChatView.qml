@@ -58,6 +58,8 @@ Item {
         }
     ]
 
+    property bool jumpToEndPending: false
+
     function closePopovers(): bool {
         if (showModelPicker || showKeysDrawer || showHistoryDrawer || showMenuDrawer) {
             showModelPicker = false;
@@ -69,17 +71,104 @@ Item {
         return false;
     }
 
+    function parseMessageSegments(content: string, isUser: bool): var {
+        if (!content || content.length === 0)
+            return [];
+        if (isUser)
+            return [{ segType: "text", segText: content, segLang: "", segCode: "" }];
+
+        const lines = content.split("\n");
+        const segments = [];
+        let textBuf = [];
+        let codeBuf = [];
+        let inFence = false;
+        let fenceChar = "";
+        let fenceLen = 0;
+        let codeLang = "";
+
+        const flushText = () => {
+            if (textBuf.length === 0)
+                return;
+            while (textBuf.length > 0 && textBuf[0].trim() === "")
+                textBuf.shift();
+            while (textBuf.length > 0 && textBuf[textBuf.length - 1].trim() === "")
+                textBuf.pop();
+            if (textBuf.length > 0)
+                segments.push({ segType: "text", segText: textBuf.join("\n"), segLang: "", segCode: "" });
+            textBuf = [];
+        };
+
+        const flushCode = () => {
+            segments.push({ segType: "code", segText: "", segLang: codeLang, segCode: codeBuf.join("\n") });
+            codeBuf = [];
+            codeLang = "";
+            inFence = false;
+            fenceChar = "";
+            fenceLen = 0;
+        };
+
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i];
+            const m = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+            if (m) {
+                const run = m[1];
+                const rest = m[2];
+                if (!inFence) {
+                    if (run[0] === "`" && rest.indexOf("`") !== -1) {
+                        textBuf.push(line);
+                        continue;
+                    }
+                    flushText();
+                    inFence = true;
+                    fenceChar = run[0];
+                    fenceLen = run.length;
+                    codeLang = rest.trim().split(/\s+/)[0] || "";
+                    continue;
+                } else if (run[0] === fenceChar && run.length >= fenceLen && rest.trim() === "") {
+                    flushCode();
+                    continue;
+                }
+            }
+
+            if (inFence)
+                codeBuf.push(line);
+            else
+                textBuf.push(line);
+        }
+
+        if (inFence)
+            flushCode();
+        else
+            flushText();
+
+        if (segments.length === 0)
+            return [{ segType: "text", segText: content, segLang: "", segCode: "" }];
+        return segments;
+    }
+
     function scrollToBottom(): void {
         if (messageList.count === 0)
             return;
         messageList.positionViewAtEnd();
     }
 
+    function jumpToBottom(): void {
+        if (messageList.count === 0)
+            return;
+        root.jumpToEndPending = true;
+        const minY = messageList.originY;
+        const maxY = minY + Math.max(0, messageList.contentHeight - messageList.height);
+        scrollAnim.to = maxY;
+        scrollAnim.restart();
+    }
+
     function smoothScrollTo(targetY: real): void {
         if (messageList.count === 0)
             return;
-        const maxY = Math.max(0, messageList.contentHeight - messageList.height);
-        const clamped = Math.max(0, Math.min(maxY, targetY));
+        root.jumpToEndPending = false;
+        const minY = messageList.originY;
+        const maxY = minY + Math.max(0, messageList.contentHeight - messageList.height);
+        const clamped = Math.max(minY, Math.min(maxY, targetY));
         scrollAnim.to = clamped;
         scrollAnim.restart();
     }
@@ -107,7 +196,7 @@ Item {
         }
 
         function onStreamUpdated(): void {
-            if (messageList.atYEnd || AiChat.streaming)
+            if (messageList.isNearBottom)
                 Qt.callLater(root.scrollToBottom);
         }
 
@@ -494,6 +583,8 @@ Item {
                     id: messageList
 
                     readonly property bool shown: AiChat.messages.length > 0
+                    readonly property real distFromBottom: (originY + contentHeight) - (contentY + height)
+                    readonly property bool isNearBottom: count === 0 || contentHeight <= height || atYEnd || distFromBottom <= 48
 
                     visible: opacity > 0.01
                     opacity: shown ? 1 : 0
@@ -706,23 +797,259 @@ Item {
                                     }
                                 }
 
-                                // Message text
-                                TextEdit {
-                                    Layout.fillWidth: true
-                                    readOnly: true
-                                    selectByMouse: true
-                                    wrapMode: TextEdit.Wrap
-                                    textFormat: msgWrap.isUser ? TextEdit.PlainText : TextEdit.MarkdownText
-                                    text: {
+                                // Message body (text + fenced code blocks with copy button)
+                                ColumnLayout {
+                                    id: bodyBlocksCol
+
+                                    readonly property string rawBody: {
                                         const body = msgWrap.modelData.content || "";
-                                        if (!body && msgWrap.modelData.streaming)
+                                        if (!body && !msgWrap.isUser && msgWrap.modelData.streaming)
                                             return Tr.tr("Thinking / executing tools…");
                                         return body;
                                     }
-                                    font: Tokens.font.body.small
-                                    color: msgWrap.isUser ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurface
-                                    selectionColor: Colours.palette.m3primary
-                                    selectedTextColor: Colours.palette.m3onPrimary
+
+                                    function syncSegments(): void {
+                                        const next = root.parseMessageSegments(rawBody, msgWrap.isUser);
+                                        if (segModel.count === next.length) {
+                                            let allSameType = true;
+                                            for (let i = 0; i < next.length; i++) {
+                                                if (segModel.get(i).segType !== next[i].segType) {
+                                                    allSameType = false;
+                                                    break;
+                                                }
+                                            }
+                                            if (allSameType) {
+                                                for (let i = 0; i < next.length; i++) {
+                                                    const row = segModel.get(i);
+                                                    const n = next[i];
+                                                    if (row.segText !== n.segText)
+                                                        segModel.setProperty(i, "segText", n.segText);
+                                                    if (row.segLang !== n.segLang)
+                                                        segModel.setProperty(i, "segLang", n.segLang);
+                                                    if (row.segCode !== n.segCode)
+                                                        segModel.setProperty(i, "segCode", n.segCode);
+                                                }
+                                                return;
+                                            }
+                                        }
+                                        segModel.clear();
+                                        for (let i = 0; i < next.length; i++)
+                                            segModel.append(next[i]);
+                                    }
+
+                                    Layout.fillWidth: true
+                                    spacing: Tokens.spacing.small
+
+                                    Component.onCompleted: syncSegments()
+                                    onRawBodyChanged: syncSegments()
+
+                                    ListModel {
+                                        id: segModel
+                                    }
+
+                                    Repeater {
+                                        model: segModel
+
+                                        delegate: Item {
+                                            id: segItem
+
+                                            required property string segType
+                                            required property string segText
+                                            required property string segLang
+                                            required property string segCode
+
+                                            Layout.fillWidth: true
+                                            implicitHeight: (segLoader.item as Item)?.implicitHeight ?? 0
+
+                                            Loader {
+                                                id: segLoader
+
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                sourceComponent: segItem.segType === "code" ? codeBlockComp : textBlockComp
+
+                                                Binding {
+                                                    target: segLoader.item
+                                                    property: "blockText"
+                                                    value: segItem.segText
+                                                    when: segItem.segType !== "code" && segLoader.item !== null
+                                                }
+
+                                                Binding {
+                                                    target: segLoader.item
+                                                    property: "blockLang"
+                                                    value: segItem.segLang
+                                                    when: segItem.segType === "code" && segLoader.item !== null
+                                                }
+
+                                                Binding {
+                                                    target: segLoader.item
+                                                    property: "blockCode"
+                                                    value: segItem.segCode
+                                                    when: segItem.segType === "code" && segLoader.item !== null
+                                                }
+                                            }
+
+                                            Component {
+                                                id: textBlockComp
+
+                                                TextEdit {
+                                                    property string blockText: ""
+
+                                                    width: segItem.width
+                                                    readOnly: true
+                                                    selectByMouse: true
+                                                    wrapMode: TextEdit.Wrap
+                                                    textFormat: msgWrap.isUser ? TextEdit.PlainText : TextEdit.MarkdownText
+                                                    text: blockText
+                                                    font: Tokens.font.body.small
+                                                    color: msgWrap.isUser ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurface
+                                                    selectionColor: Colours.palette.m3primary
+                                                    selectedTextColor: Colours.palette.m3onPrimary
+                                                }
+                                            }
+
+                                            Component {
+                                                id: codeBlockComp
+
+                                                StyledRect {
+                                                    id: codeCard
+
+                                                    property string blockLang: ""
+                                                    property string blockCode: ""
+                                                    property bool copied: false
+
+                                                    width: segItem.width
+                                                    implicitHeight: codeCardCol.implicitHeight
+                                                    radius: Tokens.rounding.medium
+                                                    color: Colours.tPalette.m3surfaceContainerLowest
+                                                    border.width: 1
+                                                    border.color: Colours.tPalette.m3outlineVariant
+                                                    clip: true
+
+                                                    Timer {
+                                                        id: copiedResetTimer
+
+                                                        interval: 1500
+                                                        onTriggered: codeCard.copied = false
+                                                    }
+
+                                                    ColumnLayout {
+                                                        id: codeCardCol
+
+                                                        anchors.left: parent.left
+                                                        anchors.right: parent.right
+                                                        spacing: 0
+
+                                                        // Code block header with language label & copy button
+                                                        StyledRect {
+                                                            Layout.fillWidth: true
+                                                            implicitHeight: 30
+                                                            color: Colours.tPalette.m3surfaceContainer
+
+                                                            RowLayout {
+                                                                anchors.fill: parent
+                                                                anchors.leftMargin: Tokens.padding.small + 2
+                                                                anchors.rightMargin: Tokens.padding.extraSmall
+                                                                spacing: Tokens.spacing.extraSmall
+
+                                                                MaterialIcon {
+                                                                    text: "code"
+                                                                    fontStyle: Tokens.font.icon.small
+                                                                    color: Colours.palette.m3primary
+                                                                }
+
+                                                                StyledText {
+                                                                    Layout.fillWidth: true
+                                                                    text: codeCard.blockLang || Tr.tr("code")
+                                                                    font: Tokens.font.mono.small
+                                                                    color: Colours.palette.m3onSurfaceVariant
+                                                                    elide: Text.ElideRight
+                                                                }
+
+                                                                StyledRect {
+                                                                    implicitWidth: copyBtnRow.implicitWidth + Tokens.padding.small * 2
+                                                                    implicitHeight: 22
+                                                                    radius: Tokens.rounding.full
+                                                                    color: codeCard.copied
+                                                                        ? Colours.palette.m3tertiaryContainer
+                                                                        : (copyHover.hovered ? Colours.tPalette.m3surfaceContainerHighest : "transparent")
+
+                                                                    HoverHandler {
+                                                                        id: copyHover
+                                                                    }
+
+                                                                    StateLayer {
+                                                                        radius: parent.radius
+                                                                        onClicked: {
+                                                                            AiChat.copyText(codeCard.blockCode);
+                                                                            codeCard.copied = true;
+                                                                            copiedResetTimer.restart();
+                                                                        }
+                                                                    }
+
+                                                                    RowLayout {
+                                                                        id: copyBtnRow
+
+                                                                        anchors.centerIn: parent
+                                                                        spacing: 4
+
+                                                                        MaterialIcon {
+                                                                            text: codeCard.copied ? "check" : "content_copy"
+                                                                            fontStyle: Tokens.font.icon.small
+                                                                            color: codeCard.copied ? Colours.palette.m3onTertiaryContainer : Colours.palette.m3onSurfaceVariant
+                                                                        }
+
+                                                                        StyledText {
+                                                                            text: codeCard.copied ? Tr.tr("Copied") : Tr.tr("Copy")
+                                                                            font: Tokens.font.label.small
+                                                                            color: codeCard.copied ? Colours.palette.m3onTertiaryContainer : Colours.palette.m3onSurfaceVariant
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+
+                                                        StyledRect {
+                                                            Layout.fillWidth: true
+                                                            implicitHeight: 1
+                                                            color: Colours.tPalette.m3outlineVariant
+                                                        }
+
+                                                        Flickable {
+                                                            id: codeFlick
+
+                                                            Layout.fillWidth: true
+                                                            implicitHeight: codeEdit.implicitHeight + Tokens.padding.small * 2
+                                                            contentWidth: Math.max(width, codeEdit.implicitWidth + Tokens.padding.medium * 2)
+                                                            contentHeight: implicitHeight
+                                                            flickableDirection: Flickable.HorizontalFlick
+                                                            interactive: contentWidth > width
+                                                            boundsBehavior: Flickable.StopAtBounds
+                                                            clip: true
+
+                                                            TextEdit {
+                                                                id: codeEdit
+
+                                                                x: Tokens.padding.medium
+                                                                y: Tokens.padding.small
+                                                                width: Math.max(codeFlick.width - Tokens.padding.medium * 2, implicitWidth)
+                                                                readOnly: true
+                                                                selectByMouse: true
+                                                                wrapMode: TextEdit.NoWrap
+                                                                textFormat: TextEdit.PlainText
+                                                                text: codeCard.blockCode
+                                                                font: Tokens.font.mono.small
+                                                                color: Colours.palette.m3onSurface
+                                                                selectionColor: Colours.palette.m3primary
+                                                                selectedTextColor: Colours.palette.m3onPrimary
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
 
                                 // Generated Document / Image Artifact Cards
@@ -1058,12 +1385,79 @@ Item {
                         property: "contentY"
                         duration: Tokens.anim.durations.expressiveFastSpatial
                         easing.type: Easing.OutCubic
+
+                        onFinished: {
+                            if (root.jumpToEndPending) {
+                                root.jumpToEndPending = false;
+                                messageList.positionViewAtEnd();
+                            }
+                        }
                     }
 
                     Behavior on opacity {
                         Anim {
                             type: Anim.DefaultEffects
                         }
+                    }
+                }
+
+                // Floating Go-to-Bottom button when scrolled away from latest message
+                StyledRect {
+                    id: scrollBottomBtn
+
+                    readonly property bool shown: messageList.shown && !messageList.isNearBottom
+
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.rightMargin: Tokens.padding.small
+                    anchors.bottomMargin: Tokens.padding.small
+                    z: 5
+
+                    visible: opacity > 0.01
+                    opacity: shown ? 1 : 0
+                    scale: shown ? (scrollBottomHover.hovered ? 1.06 : 1.0) : 0.85
+                    implicitWidth: 34
+                    implicitHeight: 34
+                    radius: Tokens.rounding.full
+                    color: scrollBottomHover.hovered ? Colours.palette.m3primaryContainer : Colours.tPalette.m3surfaceContainerHighest
+                    border.width: 1
+                    border.color: scrollBottomHover.hovered ? Colours.palette.m3primary : Colours.tPalette.m3outlineVariant
+
+                    GlassRim {
+                        z: 4
+                        radius: parent.radius
+                    }
+
+                    HoverHandler {
+                        id: scrollBottomHover
+                    }
+
+                    StateLayer {
+                        radius: parent.radius
+                        onClicked: root.jumpToBottom()
+                    }
+
+                    MaterialIcon {
+                        anchors.centerIn: parent
+                        text: "arrow_downward"
+                        fontStyle: Tokens.font.icon.small
+                        color: scrollBottomHover.hovered ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurface
+                    }
+
+                    Behavior on opacity {
+                        Anim {
+                            type: Anim.FastEffects
+                        }
+                    }
+
+                    Behavior on scale {
+                        Anim {
+                            type: Anim.FastSpatial
+                        }
+                    }
+
+                    Behavior on color {
+                        CAnim {}
                     }
                 }
             }

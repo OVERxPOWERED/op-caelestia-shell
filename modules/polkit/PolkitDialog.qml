@@ -242,6 +242,7 @@ StyledWindow {
 
     MouseArea {
         anchors.fill: parent
+        onPressed: passwordRect.forceActiveFocus()
     }
 
     Item {

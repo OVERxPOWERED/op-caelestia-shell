@@ -4,7 +4,7 @@ import "lock"
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
-import Quickshell.Wayland
+import Quickshell.Wayland as Wayland
 import Quickshell.Services.UPower
 import Caelestia.Config
 import Caelestia.Services
@@ -78,7 +78,7 @@ Scope {
     Variants {
         model: GlobalConfig.general.idle.timeouts.values
 
-        IdleMonitor {
+        Wayland.IdleMonitor {
             required property var modelData
 
             enabled: {

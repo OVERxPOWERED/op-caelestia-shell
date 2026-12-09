@@ -11,7 +11,7 @@ import qs.utils
 Singleton {
     id: root
 
-    // Tab state: 0 = Bar-Attached Workspace Drawer (Vertical 5 -> Horizontal Row), 2 = All Windows Exposé
+    // Tab state: 0 = Bar-Attached Workspace Drawer (Vertical 5 -> Horizontal/Vertical Expanded), 2 = All Windows Exposé
     property int activeTab: 0
     // Open behavior:
     // 0: Compact, drag again to expand (Default)
@@ -19,9 +19,15 @@ Singleton {
     // 2: Expanded only
     // 3: Compact or expanded by drag distance
     property int openMode: 0
+    // Expand direction: 0 = Horizontal row, 1 = Vertical column
+    property int expandDirection: 0
+    readonly property bool isVerticalExpand: expandDirection === 1
     property bool blockDashboardWhenExpanded: true
-    readonly property bool shouldBlockDashboard: blockDashboardWhenExpanded
-        && (expanded || activeTab === 2 || searchQuery.trim().length > 0)
+    readonly property bool isExpandedState: expanded || activeTab === 2 || searchQuery.trim().length > 0
+    readonly property bool isHorizontalExpandedState: isExpandedState && (!isVerticalExpand || activeTab === 2 || searchQuery.trim().length > 0)
+    readonly property bool isVerticalExpandedState: expanded && isVerticalExpand && activeTab !== 2 && searchQuery.trim().length === 0
+    readonly property bool shouldBlockDashboard: blockDashboardWhenExpanded && isHorizontalExpandedState
+    readonly property bool shouldBlockBarPopouts: blockDashboardWhenExpanded && isVerticalExpandedState
     property bool expanded: false
     property string searchQuery: ""
     property int selectedCardIndex: 0
@@ -38,6 +44,7 @@ Singleton {
             activeTab: root.activeTab,
             gridMode: root.gridMode,
             openMode: root.openMode,
+            expandDirection: root.expandDirection,
             blockDashboardWhenExpanded: root.blockDashboardWhenExpanded
         }, null, 2));
     }
@@ -45,6 +52,7 @@ Singleton {
     onActiveTabChanged: savePrefs()
     onGridModeChanged: savePrefs()
     onOpenModeChanged: savePrefs()
+    onExpandDirectionChanged: savePrefs()
     onBlockDashboardWhenExpandedChanged: savePrefs()
 
     FileView {
@@ -62,6 +70,8 @@ Singleton {
                         root.gridMode = data.gridMode;
                     if (typeof data.openMode === "number")
                         root.openMode = Math.max(0, Math.min(3, Math.round(data.openMode)));
+                    if (typeof data.expandDirection === "number")
+                        root.expandDirection = data.expandDirection === 1 ? 1 : 0;
                     if (typeof data.blockDashboardWhenExpanded === "boolean")
                         root.blockDashboardWhenExpanded = data.blockDashboardWhenExpanded;
                 }

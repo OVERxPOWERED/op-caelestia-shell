@@ -286,8 +286,12 @@ CustomMouseArea {
             utilitiesShortcutActive = false;
         }
 
-        // Show popouts on hover
-        if (x < bar.implicitWidth && !screenState.overview) {
+        // Show popouts on hover (suppressed when overview is expanded vertically if enabled)
+        const blockPopouts = screenState.overview && OverviewState.shouldBlockBarPopouts;
+        if (blockPopouts) {
+            popouts.hasCurrent = false;
+            bar.closeTray();
+        } else if (x < bar.implicitWidth) {
             bar.checkPopout(y);
         } else if ((!popouts.currentName.startsWith("traymenu") || ((popouts.current as StackView)?.depth ?? 0) <= 1) && !inLeftPanel(panels.popoutsWrapper, x, y)) {
             popouts.hasCurrent = false;
@@ -370,6 +374,24 @@ CustomMouseArea {
             }
         }
 
+        function onOverviewChanged() {
+            if (root.screenState.overview && OverviewState.shouldBlockBarPopouts) {
+                root.popouts.hasCurrent = false;
+                root.bar.closeTray();
+            }
+        }
+
         target: root.screenState
+    }
+
+    Connections {
+        function onShouldBlockBarPopoutsChanged() {
+            if (root.screenState.overview && OverviewState.shouldBlockBarPopouts) {
+                root.popouts.hasCurrent = false;
+                root.bar.closeTray();
+            }
+        }
+
+        target: OverviewState
     }
 }

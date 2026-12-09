@@ -117,7 +117,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.left: parent.left
                         anchors.right: parent.right
-                        text: qsTr("Filter windows...")
+                        text: OverviewState.isVerticalExpand ? qsTr("Search...") : qsTr("Filter windows...")
                         font: Tokens.font.body.small
                         color: Colours.palette.m3onSurfaceVariant
                         elide: Text.ElideRight
@@ -257,7 +257,9 @@ Item {
 
                 MaterialIcon {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.expanded ? "chevron_left" : "chevron_right"
+                    text: OverviewState.isVerticalExpand
+                        ? (root.expanded ? "expand_less" : "expand_more")
+                        : (root.expanded ? "chevron_left" : "chevron_right")
                     fontStyle: Tokens.font.icon.small
                     color: Colours.palette.m3primary
                 }

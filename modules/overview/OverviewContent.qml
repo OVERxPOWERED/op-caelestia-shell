@@ -22,12 +22,13 @@ Item {
     readonly property bool canExpand: OverviewState.openMode !== 1
     readonly property bool canCollapse: OverviewState.openMode !== 2
     readonly property bool isExpanded: showingAllWindows || (canExpand && (OverviewState.expanded || OverviewState.openMode === 2))
+    readonly property bool isVerticalExpand: OverviewState.isVerticalExpand
 
     readonly property real targetWidth: {
         if (root.showingAllWindows)
             return Math.min(root.maxAvailableWidth, 1080);
         const contentW = root.isExpanded
-            ? Math.max(720, rail.preferredExpandedWidth)
+            ? (root.isVerticalExpand ? rail.preferredVerticalExpandedWidth : Math.max(720, rail.preferredExpandedWidth))
             : rail.compactWidth;
         return Math.min(root.maxAvailableWidth, contentW);
     }
@@ -36,7 +37,9 @@ Item {
         const shelfH = specialShelf.visible ? (specialShelf.implicitHeight + Tokens.spacing.small) : 0;
         const bodyH = root.showingAllWindows
             ? Math.min(root.maxAvailableHeight - 80, 460)
-            : (root.isExpanded ? rail.preferredExpandedHeight : rail.preferredVerticalHeight);
+            : (root.isExpanded
+                ? (root.isVerticalExpand ? rail.preferredVerticalExpandedHeight : rail.preferredExpandedHeight)
+                : rail.preferredVerticalHeight);
         return Math.min(root.maxAvailableHeight, header.implicitHeight + shelfH + bodyH + Tokens.spacing.small * 2);
     }
 
@@ -94,7 +97,7 @@ Item {
             return;
         }
 
-        if (event.key === Qt.Key_Up && !root.isExpanded) {
+        if (event.key === Qt.Key_Up && (!root.isExpanded || (root.isVerticalExpand && !root.showingAllWindows))) {
             event.accepted = true;
             const workspaces = OverviewState.getNormalWorkspaces(root.monitor);
             if (workspaces.length > 0) {
@@ -105,7 +108,7 @@ Item {
             return;
         }
 
-        if (event.key === Qt.Key_Down && !root.isExpanded) {
+        if (event.key === Qt.Key_Down && (!root.isExpanded || (root.isVerticalExpand && !root.showingAllWindows))) {
             event.accepted = true;
             const workspaces = OverviewState.getNormalWorkspaces(root.monitor);
             if (workspaces.length > 0) {

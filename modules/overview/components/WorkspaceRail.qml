@@ -21,6 +21,9 @@ Item {
     required property HyprlandMonitor monitor
     property bool expanded: false
     property real expandProgress: expanded ? 1.0 : 0.0
+    readonly property bool verticalExpand: OverviewState.isVerticalExpand
+    readonly property bool horizontalExpanded: expanded && !verticalExpand
+    readonly property bool verticalExpanded: expanded && verticalExpand
 
     readonly property var workspaces: OverviewState.getNormalWorkspaces(monitor)
     readonly property int maxVisibleRows: 5
@@ -48,6 +51,9 @@ Item {
 
     readonly property real preferredExpandedWidth: (workspaces.length + 1) * rowCardWidth + workspaces.length * rowSpacing
     readonly property real preferredExpandedHeight: rowCardTotalHeight
+    readonly property real preferredVerticalExpandedWidth: rowCardWidth
+    readonly property real totalVerticalExpandedHeight: workspaces.length * rowCardTotalHeight + workspaces.length * rowSpacing + rowCardHeight
+    readonly property real preferredVerticalExpandedHeight: totalVerticalExpandedHeight
 
     // Edge auto-scroll during window OR workspace drag
     readonly property real edgeZone: 72
@@ -58,22 +64,22 @@ Item {
         : Qt.point(-1, -1)
 
     readonly property real leftScrollFactor: {
-        if (!root.expanded || !OverviewState.isDragging || cursorInFlickable.x < 0 || cursorInFlickable.x > edgeZone || flickable.contentX <= 0)
+        if (!root.horizontalExpanded || !OverviewState.isDragging || cursorInFlickable.x < 0 || cursorInFlickable.x > edgeZone || flickable.contentX <= 0)
             return 0;
         return Math.max(0, Math.min(1, (edgeZone - cursorInFlickable.x) / edgeZone));
     }
     readonly property real rightScrollFactor: {
-        if (!root.expanded || !OverviewState.isDragging || cursorInFlickable.x < (flickable.width - edgeZone) || cursorInFlickable.x > flickable.width || flickable.contentX >= maxContentX)
+        if (!root.horizontalExpanded || !OverviewState.isDragging || cursorInFlickable.x < (flickable.width - edgeZone) || cursorInFlickable.x > flickable.width || flickable.contentX >= maxContentX)
             return 0;
         return Math.max(0, Math.min(1, (cursorInFlickable.x - (flickable.width - edgeZone)) / edgeZone));
     }
     readonly property real topScrollFactor: {
-        if (root.expanded || !OverviewState.isDragging || cursorInFlickable.y < 0 || cursorInFlickable.y > edgeZone || flickable.contentY <= 0)
+        if (root.horizontalExpanded || !OverviewState.isDragging || cursorInFlickable.y < 0 || cursorInFlickable.y > edgeZone || flickable.contentY <= 0)
             return 0;
         return Math.max(0, Math.min(1, (edgeZone - cursorInFlickable.y) / edgeZone));
     }
     readonly property real bottomScrollFactor: {
-        if (root.expanded || !OverviewState.isDragging || cursorInFlickable.y < (flickable.height - edgeZone) || cursorInFlickable.y > flickable.height || flickable.contentY >= maxContentY)
+        if (root.horizontalExpanded || !OverviewState.isDragging || cursorInFlickable.y < (flickable.height - edgeZone) || cursorInFlickable.y > flickable.height || flickable.contentY >= maxContentY)
             return 0;
         return Math.max(0, Math.min(1, (cursorInFlickable.y - (flickable.height - edgeZone)) / edgeZone));
     }
@@ -88,7 +94,7 @@ Item {
         const focusedId = Hypr.focusedWorkspace?.id;
         const idx = root.workspaces.findIndex(w => w && w.id === focusedId);
 
-        if (root.expanded) {
+        if (root.horizontalExpanded) {
             flickable.contentY = 0;
             if (root.preferredExpandedWidth <= flickable.width) {
                 flickable.contentX = 0;
@@ -100,13 +106,16 @@ Item {
             }
         } else {
             flickable.contentX = 0;
-            if (root.totalVerticalListHeight <= flickable.height) {
+            const totalH = root.verticalExpanded ? root.totalVerticalExpandedHeight : root.totalVerticalListHeight;
+            if (totalH <= flickable.height) {
                 flickable.contentY = 0;
                 return;
             }
             if (idx >= 0) {
-                const itemTop = idx * (root.compactHeight + root.compactSpacing);
-                const itemBottom = itemTop + root.compactHeight;
+                const itemStep = root.verticalExpanded ? (root.rowCardTotalHeight + root.rowSpacing) : (root.compactHeight + root.compactSpacing);
+                const itemHeight = root.verticalExpanded ? root.rowCardTotalHeight : root.compactHeight;
+                const itemTop = idx * itemStep;
+                const itemBottom = itemTop + itemHeight;
                 if (itemTop < flickable.contentY)
                     flickable.contentY = itemTop;
                 else if (itemBottom > flickable.contentY + flickable.height)
@@ -120,10 +129,14 @@ Item {
             return;
 
         let slot = OverviewState.dragOriginIndex;
-        if (root.expanded) {
+        if (root.horizontalExpanded) {
             const posInContainerX = container.mapFromItem(null, OverviewState.dragGlobalX, 0).x;
             const stepX = root.rowCardWidth + root.rowSpacing;
             slot = Math.floor((posInContainerX + root.rowSpacing / 2) / stepX);
+        } else if (root.verticalExpanded) {
+            const posInContainerY = container.mapFromItem(null, 0, OverviewState.dragGlobalY).y;
+            const stepY = root.rowCardTotalHeight + root.rowSpacing;
+            slot = Math.floor((posInContainerY + root.rowSpacing / 2) / stepY);
         } else {
             const posInContainerY = container.mapFromItem(null, 0, OverviewState.dragGlobalY).y;
             const stepY = root.compactHeight + root.compactSpacing;
@@ -135,10 +148,11 @@ Item {
             OverviewState.dragTargetIndex = slot;
     }
 
-    implicitWidth: expanded ? preferredExpandedWidth : compactWidth
-    implicitHeight: expanded ? preferredExpandedHeight : preferredVerticalHeight
+    implicitWidth: expanded ? (verticalExpand ? preferredVerticalExpandedWidth : preferredExpandedWidth) : compactWidth
+    implicitHeight: expanded ? (verticalExpand ? preferredVerticalExpandedHeight : preferredExpandedHeight) : preferredVerticalHeight
 
     onExpandedChanged: Qt.callLater(ensureFocusedVisible)
+    onVerticalExpandChanged: Qt.callLater(ensureFocusedVisible)
     onWidthChanged: Qt.callLater(ensureFocusedVisible)
     onHeightChanged: Qt.callLater(ensureFocusedVisible)
     onWorkspacesChanged: Qt.callLater(ensureFocusedVisible)
@@ -196,21 +210,21 @@ Item {
     StyledFlickable {
         id: flickable
 
-        readonly property bool needsVerticalFade: !root.expanded && contentHeight > height + 2
-        readonly property bool needsHorizontalFade: root.expanded && contentWidth > width + 2
+        readonly property bool needsVerticalFade: !root.horizontalExpanded && contentHeight > height + 2
+        readonly property bool needsHorizontalFade: root.horizontalExpanded && contentWidth > width + 2
         readonly property real fadeAmount: {
-            if (root.expanded)
+            if (root.horizontalExpanded)
                 return width > 0 ? Math.min(0.2, 32 / width) : 0.1;
             return height > 0 ? Math.min(0.18, 32 / height) : 0.1;
         }
 
         property real startFadeOpacity: {
-            if (root.expanded)
+            if (root.horizontalExpanded)
                 return (needsHorizontalFade && visibleArea.xPosition > 0.005) ? 0 : 1;
             return (needsVerticalFade && visibleArea.yPosition > 0.005) ? 0 : 1;
         }
         property real endFadeOpacity: {
-            if (root.expanded)
+            if (root.horizontalExpanded)
                 return (needsHorizontalFade && visibleArea.xPosition + visibleArea.widthRatio < 0.995) ? 0 : 1;
             return (needsVerticalFade && visibleArea.yPosition + visibleArea.heightRatio < 0.995) ? 0 : 1;
         }
@@ -221,8 +235,10 @@ Item {
         anchors.bottom: root.expanded ? parent.bottom : newWsFooter.top
         anchors.bottomMargin: root.expanded ? 0 : root.compactSpacing
 
-        contentWidth: root.expanded ? Math.max(width, root.preferredExpandedWidth) : width
-        contentHeight: root.expanded ? height : Math.max(height, root.totalVerticalListHeight)
+        contentWidth: root.horizontalExpanded ? Math.max(width, root.preferredExpandedWidth) : width
+        contentHeight: root.horizontalExpanded
+            ? height
+            : Math.max(height, root.verticalExpanded ? root.totalVerticalExpandedHeight : root.totalVerticalListHeight)
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         interactive: !OverviewState.isDragging
@@ -239,7 +255,7 @@ Item {
                 layer.enabled: true
 
                 gradient: Gradient {
-                    orientation: root.expanded ? Gradient.Horizontal : Gradient.Vertical
+                    orientation: root.horizontalExpanded ? Gradient.Horizontal : Gradient.Vertical
 
                     GradientStop {
                         position: 0
@@ -273,9 +289,9 @@ Item {
             }
         }
 
-        // Horizontal wheel only in expanded mode (vertical mode uses StyledFlickable's smooth native wheel scrolling)
+        // Horizontal wheel only in horizontal expanded mode (vertical modes use StyledFlickable's smooth native wheel scrolling)
         WheelHandler {
-            enabled: root.expanded
+            enabled: root.horizontalExpanded
             target: flickable
             property: "contentX"
             rotationScale: -1.5
@@ -323,8 +339,10 @@ Item {
                     }
 
                     opacity: (OverviewState.draggingWorkspace === modelData) ? 0.35 : 1.0
-                    x: root.expanded ? visualIndex * (root.rowCardWidth + root.rowSpacing) : 0
-                    y: root.expanded ? 0 : visualIndex * (root.compactHeight + root.compactSpacing)
+                    x: root.horizontalExpanded ? visualIndex * (root.rowCardWidth + root.rowSpacing) : 0
+                    y: root.horizontalExpanded
+                        ? 0
+                        : visualIndex * (root.verticalExpanded ? (root.rowCardTotalHeight + root.rowSpacing) : (root.compactHeight + root.compactSpacing))
                     width: root.expanded ? root.rowCardWidth : root.compactWidth
                     height: root.expanded ? root.rowCardTotalHeight : root.compactHeight
 
@@ -472,6 +490,8 @@ Item {
                         Behavior on height { Anim {} }
 
                         StyledClippingRect {
+                            id: previewClip
+
                             anchors.fill: parent
                             radius: root.expanded ? Tokens.rounding.large : Tokens.rounding.medium
                             color: Colours.tPalette.m3surfaceContainer
@@ -506,7 +526,7 @@ Item {
                             StyledRect {
                                 anchors.fill: parent
                                 z: 5
-                                radius: parent.radius
+                                radius: previewClip.radius
                                 color: Qt.alpha(Colours.palette.m3primaryContainer, 0.55)
                                 opacity: root.expanded && wsItem.isDropTarget ? 1 : 0
                                 visible: opacity > 0
@@ -717,7 +737,7 @@ Item {
                 }
             }
 
-            // "+" New Workspace Card at the end of the horizontal row (expanded mode)
+            // "+" New Workspace Card at the end of the row/column (expanded mode)
             StyledRect {
                 id: newWsExpandedCard
 
@@ -729,8 +749,10 @@ Item {
                 }
 
                 visible: root.expanded
-                x: root.workspaces.length * (root.rowCardWidth + root.rowSpacing)
-                y: root.rowHeaderHeight
+                x: root.verticalExpanded ? 0 : root.workspaces.length * (root.rowCardWidth + root.rowSpacing)
+                y: root.verticalExpanded
+                    ? root.workspaces.length * (root.rowCardTotalHeight + root.rowSpacing)
+                    : root.rowHeaderHeight
                 width: root.rowCardWidth
                 height: root.rowCardHeight
                 radius: Tokens.rounding.large

@@ -42,6 +42,17 @@ PageBase {
         }
     ]
 
+    readonly property list<MenuItem> expandDirectionItems: [
+        MenuItem {
+            text: qsTr("Horizontal")
+            icon: "swap_horiz"
+        },
+        MenuItem {
+            text: qsTr("Vertical")
+            icon: "swap_vert"
+        }
+    ]
+
     title: qsTr("Taskview")
     isSubPage: true
 
@@ -77,11 +88,21 @@ PageBase {
             onSelected: item => OverviewState.openMode = root.openModeItems.indexOf(item)
         }
 
+        SelectRow {
+            first: false
+            last: false
+            label: qsTr("Expand direction")
+            subtext: qsTr("Choose whether expanding opens a horizontal row across the top or a vertical column along the left")
+            menuItems: root.expandDirectionItems
+            active: root.expandDirectionItems[OverviewState.isVerticalExpand ? 1 : 0]
+            onSelected: item => OverviewState.expandDirection = root.expandDirectionItems.indexOf(item) === 1 ? 1 : 0
+        }
+
         ToggleRow {
             first: false
             last: true
-            text: qsTr("Block dashboard when expanded")
-            subtext: qsTr("Prevent the top dashboard from opening and closing the overview while expanded")
+            text: qsTr("Block overlapping panels when expanded")
+            subtext: qsTr("Prevent the top dashboard (horizontal) or bar popouts (vertical) from opening while expanded")
             checked: OverviewState.blockDashboardWhenExpanded
             onToggled: OverviewState.blockDashboardWhenExpanded = checked
         }

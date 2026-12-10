@@ -10,7 +10,6 @@ import Caelestia.Services
 import qs.components
 import qs.components.controls
 import qs.components.effects
-import qs.components.widgets
 import qs.services
 import qs.utils
 
@@ -98,7 +97,8 @@ StyledRect {
 
                 anchors.left: parent.left
                 anchors.right: parent.right
-                spacing: Tokens.spacing.large
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Tokens.spacing.small
 
                 transform: resourcesTranslate
                 opacity: root.sessionControlsShown ? 0 : 1
@@ -107,63 +107,120 @@ StyledRect {
                     Anim {}
                 }
 
-                Resource {
-                    id: cpu
+                Repeater {
+                    model: ["cpu", "ram", "disk"]
 
-                    icon: "memory"
-                    value: Strings.percentOne(Cpu.percentage)
-                    fillValue: Cpu.percentage
-                    colour: Colours.palette.m3primary
-                    shapeColour: Colours.palette.m3primaryContainer
-                    fillColour: Qt.alpha(Colours.palette.m3secondary, 0.3)
-                    shape: MaterialShape.Pentagon
+                    StyledRect {
+                        id: tile
 
-                    MaterialShape {
-                        x: cpu.mShape.pointAtAngle(45).x - implicitSize / 2 + Tokens.padding.medium
-                        y: Math.max(cpu.mShape.pointAtAngle(45).y - implicitSize / 2, 1 - Tokens.padding.large)
+                        required property string modelData
 
-                        shape: Cpu.temperature > 90 ? MaterialShape.SoftBurst : MaterialShape.Circle
-                        color: Cpu.temperature > 90 ? Colours.palette.m3errorContainer : Colours.palette.m3secondaryContainer
-                        implicitSize: {
-                            const size = Math.round(tempLabel.implicitHeight * 2);
-                            return size % 2 === 0 ? size : size + 1; // Ensure even size so center works properly
-                        }
+                        readonly property bool isCpu: modelData === "cpu"
+                        readonly property bool isRam: modelData === "ram"
+                        readonly property string icon: isCpu ? "memory" : (isRam ? "memory_alt" : "hard_drive")
+                        readonly property string label: isCpu ? Tr.tr("CPU") : (isRam ? Tr.tr("RAM") : Tr.tr("Disk"))
+                        readonly property real rawVal: isCpu ? Cpu.percentage : (isRam ? Memory.percentage : Storage.percentage)
+                        readonly property string valueText: Strings.percentOne(rawVal)
+                        readonly property string subText: isCpu
+                            ? Units.formatSensorTemp(Cpu.temperature)
+                            : (isRam ? Units.formatBytes(Memory.used * 1024) : (Storage.primaryDisk ? Units.formatBytes(Storage.primaryDisk.used * 1024) : "--"))
+                        readonly property bool alert: isCpu && Cpu.temperature > 90
+                        readonly property int shapeType: isCpu
+                            ? (Cpu.percentage >= 0.8 ? MaterialShape.SoftBurst : (Cpu.percentage >= 0.4 ? MaterialShape.Sunny : MaterialShape.Cookie4Sided))
+                            : (isRam ? MaterialShape.ClamShell : MaterialShape.Gem)
+                        readonly property color accentColor: isCpu ? Colours.palette.m3primary : (isRam ? Colours.palette.m3tertiary : Colours.palette.m3secondary)
+                        readonly property color onAccentColor: isCpu ? Colours.palette.m3onPrimary : (isRam ? Colours.palette.m3onTertiary : Colours.palette.m3onSecondary)
+                        readonly property real clampedVal: Math.max(0, Math.min(1, isNaN(rawVal) ? 0 : rawVal))
 
-                        Behavior on color {
-                            CAnim {}
-                        }
+                        Layout.fillWidth: true
+                        implicitHeight: tileCol.implicitHeight + Tokens.padding.medium * 2
+                        radius: Tokens.rounding.large
+                        color: Qt.alpha(Colours.palette.m3surfaceContainerHigh, root.borderless ? 0.35 : 0.56)
+                        antialiasing: true
 
-                        StyledText {
-                            id: tempLabel
+                        ColumnLayout {
+                            id: tileCol
 
-                            anchors.centerIn: parent
-                            anchors.verticalCenterOffset: Math.round(fontInfo.pointSize * 0.04)
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.margins: Tokens.padding.medium
+                            spacing: Tokens.spacing.small
 
-                            text: Units.formatSensorTemp(Cpu.temperature)
-                            color: Cpu.temperature > 90 ? Colours.palette.m3onErrorContainer : Colours.palette.m3secondary
-                            font: Tokens.font.title.builders.medium.scale(cpu.width / 112).width(50).build()
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: Tokens.spacing.extraSmall
+
+                                MaterialShape {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    implicitSize: 28
+                                    shape: tile.shapeType
+                                    color: tile.accentColor
+
+                                    Behavior on color {
+                                        CAnim {}
+                                    }
+
+                                    MaterialIcon {
+                                        anchors.centerIn: parent
+                                        text: tile.icon
+                                        color: tile.onAccentColor
+                                        fontStyle: Tokens.font.icon.small
+                                    }
+                                }
+
+                                Item {
+                                    Layout.fillWidth: true
+                                }
+
+                                StyledRect {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    implicitWidth: subLabel.implicitWidth + (tile.alert ? Tokens.padding.small * 1.5 : 0)
+                                    implicitHeight: subLabel.implicitHeight + (tile.alert ? Tokens.padding.extraSmall : 0)
+                                    radius: Tokens.rounding.full
+                                    color: tile.alert ? Colours.palette.m3errorContainer : "transparent"
+
+                                    StyledText {
+                                        id: subLabel
+
+                                        anchors.centerIn: parent
+                                        text: tile.subText
+                                        color: tile.alert ? Colours.palette.m3onErrorContainer : Colours.palette.m3onSurfaceVariant
+                                        font: Tokens.font.label.small
+                                    }
+                                }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 0
+
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    text: tile.label
+                                    color: Colours.palette.m3onSurfaceVariant
+                                    font: Tokens.font.label.medium
+                                    elide: Text.ElideRight
+                                }
+
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    text: tile.valueText
+                                    color: Colours.palette.m3onSurface
+                                    font: Tokens.font.headline.builders.small.weight(Font.DemiBold).width(80).build()
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            StyledProgressBar {
+                                Layout.fillWidth: true
+                                implicitHeight: 5
+                                value: tile.clampedVal
+                                fgColour: tile.accentColor
+                                bgColour: Qt.alpha(tile.accentColor, 0.22)
+                            }
                         }
                     }
-                }
-
-                Resource {
-                    icon: "memory_alt"
-                    value: Strings.percentOne(Memory.percentage)
-                    fillValue: Memory.percentage
-                    colour: Colours.palette.m3tertiary
-                    shapeColour: Colours.palette.m3onTertiary
-                    fillColour: Qt.alpha(Colours.palette.m3tertiary, 0.3)
-                    shape: MaterialShape.Slanted
-                }
-
-                Resource {
-                    icon: "hard_disk"
-                    value: Strings.percentOne(Storage.percentage)
-                    fillValue: Storage.percentage
-                    colour: Colours.palette.m3secondary
-                    shapeColour: Colours.palette.m3secondaryContainer
-                    fillColour: Qt.alpha(Colours.palette.m3secondary, 0.4)
-                    shape: MaterialShape.Gem
                 }
             }
 
@@ -173,8 +230,7 @@ StyledRect {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                anchors.margins: Tokens.padding.large
-                spacing: Tokens.spacing.large
+                spacing: Tokens.spacing.medium
 
                 transform: buttonsTranslate
                 opacity: root.sessionControlsShown ? 1 : 0
@@ -221,81 +277,5 @@ StyledRect {
         radius: pressed ? Tokens.rounding.medium : activeFocus ? Tokens.rounding.extraLarge : Tokens.rounding.largeIncreased
         font: Tokens.font.icon.builders.large.scale(root.fontScale * 1.3).build()
         onClicked: exec()
-    }
-
-    component Resource: Item {
-        id: res
-
-        required property string icon
-        required property string value
-        required property color colour
-        required property color shapeColour
-        property color fillColour
-        property real fillValue: -1
-        property alias shape: shape.shape
-        readonly property alias mShape: shape
-
-        Layout.fillWidth: true
-        implicitHeight: width
-
-        Behavior on shapeColour {
-            CAnim {}
-        }
-
-        MaterialShape {
-            id: shape
-
-            implicitSize: res.width
-            color: Qt.alpha(res.shapeColour, 1)
-            opacity: res.shapeColour.a
-            layer.enabled: true
-        }
-
-        Loader {
-            id: fillLoader
-
-            anchors.fill: shape
-            active: res.fillValue >= 0
-            asynchronous: true
-
-            layer.enabled: active
-            layer.effect: Mask {
-                maskSource: shape
-            }
-
-            sourceComponent: Item {
-                WavyTopRect {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-
-                    implicitHeight: shape.implicitSize * res.fillValue
-                    color: res.fillColour
-                }
-            }
-        }
-
-        ColumnLayout {
-            anchors.centerIn: parent
-            spacing: -Tokens.spacing.extraSmall
-
-            MaterialIcon {
-                Layout.alignment: Qt.AlignHCenter
-                text: res.icon
-                color: Colours.palette.m3secondary
-                fontStyle: Tokens.font.icon.builders.medium.scale(root.fontScale).build()
-            }
-
-            StyledText {
-                Layout.alignment: Qt.AlignHCenter
-                text: res.value
-                color: res.colour
-                font: Tokens.font.headline.builders.large.scale(root.fontScale).width(50).build()
-            }
-        }
-
-        Behavior on fillValue {
-            Anim {}
-        }
     }
 }

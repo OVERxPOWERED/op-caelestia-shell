@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Widgets
+import M3Shapes
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
@@ -17,17 +18,64 @@ ColumnLayout {
 
     required property var lock
 
+    readonly property int activeCount: Notifs.notClosed.length
+
     anchors.fill: parent
     anchors.margins: Tokens.padding.large
 
-    spacing: Tokens.spacing.medium
+    spacing: Tokens.spacing.small
 
-    StyledText {
+    RowLayout {
         Layout.fillWidth: true
-        text: Notifs.list.length > 0 ? Tr.trN("%n notification", "%n notifications", Notifs.list.length) : Tr.tr("Notifications")
-        color: Colours.palette.m3outline
-        font: Tokens.font.mono.builders.small.weight(Font.Medium).build()
-        elide: Text.ElideRight
+        spacing: Tokens.spacing.small
+
+        MaterialShape {
+            Layout.alignment: Qt.AlignVCenter
+            implicitSize: 28
+            shape: MaterialShape.Cookie4Sided
+            color: root.activeCount > 0 && !Config.lock.hideNotifs ? Colours.palette.m3primaryContainer : Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.7)
+
+            MaterialIcon {
+                anchors.centerIn: parent
+                text: Config.lock.hideNotifs ? "notifications_off" : "notifications"
+                color: root.activeCount > 0 && !Config.lock.hideNotifs ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurfaceVariant
+                fontStyle: Tokens.font.icon.small
+                fill: root.activeCount > 0 && !Config.lock.hideNotifs ? 1 : 0
+            }
+        }
+
+        StyledText {
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignVCenter
+            text: Tr.tr("Notifications")
+            color: Colours.palette.m3onSurface
+            font: Tokens.font.title.small
+            elide: Text.ElideRight
+        }
+
+        StyledRect {
+            visible: root.activeCount > 0 && !Config.lock.hideNotifs
+            Layout.alignment: Qt.AlignVCenter
+            implicitWidth: Math.max(implicitHeight, countLabel.implicitWidth + Tokens.padding.medium)
+            implicitHeight: countLabel.implicitHeight + Tokens.padding.extraSmall
+            radius: Tokens.rounding.full
+            color: Colours.palette.m3primary
+
+            StyledText {
+                id: countLabel
+
+                anchors.centerIn: parent
+                text: root.activeCount
+                color: Colours.palette.m3onPrimary
+                font: Tokens.font.label.small
+            }
+        }
+    }
+
+    StyledRect {
+        Layout.fillWidth: true
+        implicitHeight: 1
+        color: Qt.alpha(Colours.palette.m3outlineVariant, 0.25)
     }
 
     ClippingRectangle {
@@ -43,7 +91,7 @@ ColumnLayout {
             asynchronous: true
             anchors.centerIn: parent
             active: opacity > 0
-            opacity: Notifs.list.length > 0 && !Config.lock.hideNotifs ? 0 : 1
+            opacity: root.activeCount > 0 && !Config.lock.hideNotifs ? 0 : 1
 
             sourceComponent: ColumnLayout {
                 spacing: Tokens.spacing.largeIncreased
@@ -70,10 +118,11 @@ ColumnLayout {
             }
         }
 
-        StyledListView {
+        VerticalFadeListView {
             anchors.fill: parent
             visible: !Config.lock.hideNotifs
             spacing: Tokens.spacing.small
+            fadeAmount: 0.14
             clip: true
 
             model: ScriptModel {

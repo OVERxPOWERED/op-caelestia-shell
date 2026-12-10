@@ -16,6 +16,10 @@ StyledClippingRect {
     id: root
 
     required property real rootHeight
+    property Item blurSource: null
+    property real absX: 0
+    property real absY: 0
+    property bool borderless: false
     readonly property bool showGif: Config.lock.showGif
     readonly property string gifSource: Paths.absolutePath(Config.paths.lockGif)
     readonly property int cBoxSize: Tokens.font.body.medium.pointSize * 2
@@ -23,13 +27,22 @@ StyledClippingRect {
     implicitHeight: root.showGif
         ? Math.max(190, root.rootHeight * 0.42)
         : (fetchLayout.implicitHeight + fetchLayout.anchors.topMargin + fetchLayout.anchors.margins)
-    radius: root.showGif ? Tokens.rounding.extraLarge : Tokens.rounding.medium
-    color: root.showGif ? "transparent" : Colours.tPalette.m3surfaceContainer
+    radius: (root.showGif || !Config.lock.useLegacyLayout) ? Tokens.rounding.extraLarge : Tokens.rounding.medium
+    color: (root.showGif || !Config.lock.useLegacyLayout) ? "transparent" : Colours.tPalette.m3surfaceContainer
+
+    GlassBackdrop {
+        visible: !Config.lock.useLegacyLayout && !root.showGif && !root.borderless && root.blurSource !== null
+        blurSource: root.blurSource
+        absX: root.absX
+        absY: root.absY
+        radius: root.radius
+    }
 
     GlassRim {
         z: 10
+        visible: !root.borderless || root.showGif
         radius: root.radius
-        deepBevel: true
+        deepBevel: Config.lock.useLegacyLayout
     }
 
     // GIF Display Mode

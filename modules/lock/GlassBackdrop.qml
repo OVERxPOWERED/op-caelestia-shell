@@ -10,7 +10,7 @@ StyledClippingRect {
     required property Item blurSource
     required property real absX
     required property real absY
-    property real tintOpacity: 0.2
+    property real tintOpacity: 0.38
 
     anchors.fill: parent
     color: "transparent"
@@ -33,6 +33,6 @@ StyledClippingRect {
     StyledRect {
         anchors.fill: parent
         radius: root.radius
-        color: Qt.alpha(Colours.palette.m3surface, root.tintOpacity)
+        color: Qt.alpha(Colours.palette.m3surfaceContainer, root.tintOpacity)
     }
 }

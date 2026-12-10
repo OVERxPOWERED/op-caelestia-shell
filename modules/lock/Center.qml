@@ -13,8 +13,10 @@ ColumnLayout {
     property real absX: 0
     property real absY: 0
     property bool hideClockOverride: false
-    readonly property real centerScale: Math.min(1, (lock.screen?.height ?? 1440) / 1440)
-    readonly property int centerWidth: Tokens.sizes.lock.centerWidth * centerScale
+    property real layoutScale: 1.0
+    property bool interactive: true
+    readonly property real centerScale: Math.min(1, (lock.screen?.height ?? 1440) / 1440) * layoutScale
+    readonly property int centerWidth: Math.round(Tokens.sizes.lock.centerWidth * centerScale)
     property bool patternMode
 
     width: centerWidth
@@ -44,6 +46,8 @@ ColumnLayout {
         Layout.bottomMargin: (root.patternMode ? Tokens.spacing.small : Tokens.spacing.extraLarge) * root.centerScale
         visible: Config.lock.showProfile
         centerWidth: root.centerWidth
+        lockObj: root.lock
+        editorMode: !root.interactive
 
         Behavior on Layout.topMargin {
             Anim {}
@@ -64,6 +68,7 @@ ColumnLayout {
         blurSource: root.blurSource
         absX: root.absX + x
         absY: root.absY + y
+        interactive: root.interactive
         patternMode: root.patternMode
         onPatternModeChanged: root.patternMode = patternMode
     }

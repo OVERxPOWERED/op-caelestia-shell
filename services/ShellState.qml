@@ -8,6 +8,8 @@ import qs.services
 
 Singleton {
     property ShellRoot shellRoot
+    property bool lockEditorOpen: false
+    property var lockEditorScreen: null
 
     function anySidebarOpen(): bool {
         return states.instances.some(s => s.sidebar);

@@ -20,6 +20,7 @@ StyledRect {
     property real absX: 0
     property real absY: 0
     property bool patternMode
+    property bool interactive: true
 
     readonly property int patternSize: Math.max(180, Math.min(240, Math.round(centerWidth * 0.42)))
     readonly property string patternCode: GlobalConfig.lock.pattern ?? ""
@@ -45,14 +46,14 @@ StyledRect {
     antialiasing: true
     clip: true
 
-    focus: true
+    focus: interactive
     onActiveFocusChanged: {
-        if (!activeFocus)
+        if (interactive && !activeFocus)
             forceActiveFocus();
     }
 
     Keys.onPressed: event => {
-        if (root.lock.unlocking)
+        if (!root.interactive || root.lock.unlocking)
             return;
 
         if (root.patternMode) {

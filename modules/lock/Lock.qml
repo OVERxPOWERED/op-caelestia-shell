@@ -79,6 +79,14 @@ Scope {
         lock: lock
     }
 
+    LazyLoader {
+        active: ShellState.lockEditorOpen
+
+        LockEditor {
+            pamService: pam
+        }
+    }
+
     Loader {
         asynchronous: true
         active: true
@@ -108,6 +116,15 @@ Scope {
 
         function isLocked(): bool {
             return lock.locked;
+        }
+
+        function openEditor(): void {
+            ShellState.lockEditorScreen = null;
+            ShellState.lockEditorOpen = true;
+        }
+
+        function closeEditor(): void {
+            ShellState.lockEditorOpen = false;
         }
 
         target: "lock"

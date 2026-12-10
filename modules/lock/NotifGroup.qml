@@ -52,7 +52,7 @@ StyledRect {
     radius: Tokens.rounding.large
     color: {
         const base = root.urgency === "critical" ? Colours.palette.m3secondaryContainer : Colours.layer(Colours.palette.m3surfaceContainerHigh, 2);
-        return Config.lock.useLegacyLayout ? base : Qt.alpha(base, root.urgency === "critical" ? 0.45 : 0.32);
+        return Config.lock.useLegacyLayout ? base : Qt.alpha(base, root.urgency === "critical" ? 0.65 : 0.48);
     }
 
     RowLayout {

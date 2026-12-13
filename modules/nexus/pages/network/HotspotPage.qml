@@ -417,7 +417,7 @@ PageBase {
 
             last: true
             text: Tr.tr("Bypass DNS redirect")
-            subtext: Tr.tr("Advertise 1.1.1.1 & 8.8.8.8 via DHCP instead of iptables REDIRECT")
+            subtext: Tr.tr("Advertise uplink & fallback DNS via DHCP instead of local dnsmasq redirect")
             checked: root.draftBypassDns
             onToggled: root.draftBypassDns = checked
         }

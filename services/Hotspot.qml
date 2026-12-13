@@ -55,6 +55,8 @@ Singleton {
     property bool _pendingNoDns: false
     property bool _storeLoaded: false
     property var _probeCallbacks: []
+    property var _ifaceDns: ({})
+    property var _resolvDns: []
 
     function generatePassword(): string {
         const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
@@ -231,7 +233,7 @@ Singleton {
         }
 
         if (useNoDns)
-            args.push("--no-dns", "--dhcp-dns", "1.1.1.1,8.8.8.8");
+            args.push("--no-dns", "--dhcp-dns", root._resolveDhcpDns(inetIf));
 
         args.push(wifiIf, inetIf, root.ssid.trim());
         if (!root.open)
@@ -243,6 +245,22 @@ Singleton {
         prepLogProc.pendingArgs = args;
         prepLogProc.command = ["sh", "-c", 'mkdir -p "$1" && rm -f "$2" && : > "$2" && chmod 644 "$2"', "sh", Paths.state, root.logPath];
         prepLogProc.running = true;
+    }
+
+    function _resolveDhcpDns(inetIf: string): string {
+        const list = [];
+        const addAll = items => {
+            if (!items)
+                return;
+            for (const ip of items) {
+                if (ip && !list.includes(ip))
+                    list.push(ip);
+            }
+        };
+        addAll(root._ifaceDns[inetIf]);
+        addAll(root._resolvDns);
+        addAll(["1.1.1.1", "8.8.8.8"]);
+        return list.slice(0, 3).join(",");
     }
 
     function _ensureDefaults(): void {
@@ -391,7 +409,7 @@ Singleton {
             property bool open: false
             property string band: "auto"
             property string internetIface: ""
-            property bool bypassDnsRedirect: true
+            property bool bypassDnsRedirect: false
         }
     }
 
@@ -586,6 +604,41 @@ Singleton {
             "    pass\n" +
             "_, uname_rel = run(['uname', '-r'])\n" +
             "_, uname_node = run(['uname', '-n'])\n" +
+            "def valid_client_dns(ip):\n" +
+            "    m = re.match(r'^(\\d+)\\.(\\d+)\\.(\\d+)\\.(\\d+)$', ip)\n" +
+            "    if not m:\n" +
+            "        return False\n" +
+            "    a, b, c, d = (int(x) for x in m.groups())\n" +
+            "    if any(x > 255 for x in (a, b, c, d)):\n" +
+            "        return False\n" +
+            "    if a in (0, 127) or (a == 169 and b == 254) or (a == 100 and 64 <= b <= 127):\n" +
+            "        return False\n" +
+            "    return True\n" +
+            "iface_dns = {}\n" +
+            "rc_nm, nm_out = run(['nmcli', '-t', '-f', 'GENERAL.DEVICE,IP4.DNS', 'dev', 'show'])\n" +
+            "if rc_nm == 0:\n" +
+            "    cur_dev = ''\n" +
+            "    for raw in nm_out.splitlines():\n" +
+            "        s = raw.strip()\n" +
+            "        if s.startswith('GENERAL.DEVICE:'):\n" +
+            "            cur_dev = s.split(':', 1)[1].strip()\n" +
+            "        elif cur_dev and s.startswith('IP4.DNS'):\n" +
+            "            val = s.split(':', 1)[1].strip()\n" +
+            "            for ip in val.replace('|', ',').split(','):\n" +
+            "                ip = ip.strip()\n" +
+            "                if valid_client_dns(ip):\n" +
+            "                    iface_dns.setdefault(cur_dev, [])\n" +
+            "                    if ip not in iface_dns[cur_dev]:\n" +
+            "                        iface_dns[cur_dev].append(ip)\n" +
+            "resolv_dns = []\n" +
+            "try:\n" +
+            "    with open('/etc/resolv.conf', 'r', encoding='utf-8', errors='ignore') as f:\n" +
+            "        for line in f:\n" +
+            "            parts = line.strip().split()\n" +
+            "            if len(parts) >= 2 and parts[0] == 'nameserver' and valid_client_dns(parts[1]) and parts[1] not in resolv_dns:\n" +
+            "                resolv_dns.append(parts[1])\n" +
+            "except Exception:\n" +
+            "    pass\n" +
             "my_pid = os.getpid()\n" +
             "daemon_running = False\n" +
             "ctrl_flags = {'--stop', '--list-clients', '--list-running', '--fix-unmanaged', '--help', '-h', '--version'}\n" +
@@ -629,6 +682,8 @@ Singleton {
             "    'netIfaces': net_ifaces,\n" +
             "    'kernelModulesPresent': kmod_ok,\n" +
             "    'hostname': uname_node.strip(),\n" +
+            "    'ifaceDns': iface_dns,\n" +
+            "    'resolvDns': resolv_dns,\n" +
             "}))\n"
         ]
 
@@ -643,6 +698,8 @@ Singleton {
                     root.kernelModulesPresent = !!data.kernelModulesPresent;
                     root.detectedInternetIface = data.detectedInet || "";
                     root.availableInternetIfaces = data.netIfaces || [];
+                    root._ifaceDns = data.ifaceDns || ({});
+                    root._resolvDns = data.resolvDns || [];
 
                     if (data.sta) {
                         root.wifiInterface = data.sta.iface || "wlo1";

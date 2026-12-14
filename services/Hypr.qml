@@ -37,8 +37,26 @@ Singleton {
     readonly property alias devices: extras.devices
 
     property string lastSpecialWorkspace: ""
+    property bool _pendingToplevelRefresh: false
+    property bool _pendingWorkspaceRefresh: false
+    property bool _pendingMonitorRefresh: false
+    property bool _checkingIncompleteToplevels: false
+    property int _incompleteToplevelRetries: 0
 
     signal configReloaded
+
+    function scheduleTrailingRefresh(toplevels: bool, workspaces: bool, monitors: bool): void {
+        if (toplevels)
+            _pendingToplevelRefresh = true;
+        if (workspaces)
+            _pendingWorkspaceRefresh = true;
+        if (monitors)
+            _pendingMonitorRefresh = true;
+        _checkingIncompleteToplevels = false;
+        _incompleteToplevelRetries = 0;
+        trailingRefreshTimer.interval = 80;
+        trailingRefreshTimer.restart();
+    }
 
     function dispatch(request: string): void {
         Hyprland.dispatch(request);
@@ -129,6 +147,52 @@ Singleton {
     onUsingLuaChanged: reloadDynamicConfs()
     Component.onCompleted: reloadDynamicConfs()
 
+    Timer {
+        id: trailingRefreshTimer
+
+        interval: 80
+        repeat: false
+        onTriggered: {
+            if (root._checkingIncompleteToplevels) {
+                root._checkingIncompleteToplevels = false;
+                if (!root.toplevels.values.some(t => !t.lastIpcObject?.address)) {
+                    root._incompleteToplevelRetries = 0;
+                    return;
+                }
+                if (root._incompleteToplevelRetries < 4) {
+                    root._incompleteToplevelRetries++;
+                    Hyprland.refreshToplevels();
+                    root._checkingIncompleteToplevels = true;
+                    interval = 150;
+                    restart();
+                } else {
+                    root._incompleteToplevelRetries = 0;
+                }
+                return;
+            }
+
+            const refreshedToplevels = root._pendingToplevelRefresh;
+            if (refreshedToplevels) {
+                root._pendingToplevelRefresh = false;
+                Hyprland.refreshToplevels();
+            }
+            if (root._pendingWorkspaceRefresh) {
+                root._pendingWorkspaceRefresh = false;
+                Hyprland.refreshWorkspaces();
+            }
+            if (root._pendingMonitorRefresh) {
+                root._pendingMonitorRefresh = false;
+                Hyprland.refreshMonitors();
+            }
+
+            if (refreshedToplevels && root.toplevels.values.some(t => !t.lastIpcObject?.address)) {
+                root._checkingIncompleteToplevels = true;
+                interval = 150;
+                restart();
+            }
+        }
+    }
+
     Connections {
         function onRawEvent(event: HyprlandEvent): void {
             const n = event.name;
@@ -141,15 +205,24 @@ Singleton {
             } else if (["workspace", "moveworkspace", "activespecial", "focusedmon"].includes(n)) {
                 Hyprland.refreshWorkspaces();
                 Hyprland.refreshMonitors();
+                root.scheduleTrailingRefresh(false, true, true);
             } else if (["openwindow", "closewindow", "movewindow"].includes(n)) {
                 Hyprland.refreshToplevels();
                 Hyprland.refreshWorkspaces();
+                root.scheduleTrailingRefresh(true, true, false);
+            } else if (n === "windowtitle") {
+                // windowtitle often arrives before openwindow; deferring avoids an in-flight
+                // j/clients request swallowing openwindow's refreshToplevels() call.
+                root.scheduleTrailingRefresh(true, false, false);
             } else if (n.includes("mon")) {
                 Hyprland.refreshMonitors();
+                root.scheduleTrailingRefresh(false, false, true);
             } else if (n.includes("workspace")) {
                 Hyprland.refreshWorkspaces();
+                root.scheduleTrailingRefresh(false, true, false);
             } else if (n.includes("window") || n.includes("group") || ["pin", "fullscreen", "changefloatingmode", "minimize"].includes(n)) {
                 Hyprland.refreshToplevels();
+                root.scheduleTrailingRefresh(true, false, false);
             }
         }
 

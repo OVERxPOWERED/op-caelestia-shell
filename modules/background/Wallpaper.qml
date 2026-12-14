@@ -258,6 +258,11 @@ Item {
                             player.pause();
                             player.playbackRate = 1.0;
                         }
+                    } else {
+                        pauseRamp.stop();
+                        if (player.playbackState !== MediaPlayer.StoppedState)
+                            player.pause();
+                        player.playbackRate = 1.0;
                     }
                 }
             }
@@ -306,6 +311,11 @@ Item {
                 loops: MediaPlayer.Infinite
                 videoOutput: videoOut
                 audioOutput: null
+
+                onPlaybackStateChanged: {
+                    if (playbackState === MediaPlayer.PlayingState && !vidRoot.activeShouldPlay && !pauseRamp.running)
+                        vidRoot.syncPlayback();
+                }
             }
 
             NumberAnimation {

@@ -22,6 +22,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ai_tools  # noqa: E402
 
 OLLAMA_BASE = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
+OLLAMA_KEEP_ALIVE = os.environ.get("CAELESTIA_OLLAMA_KEEP_ALIVE", "15m")
+OLLAMA_MAX_HISTORY_CHARS = 8000
 CACHE_DIR = Path.home() / ".cache" / "caelestia" / "ai-attachments"
 CONFIG_FILE = Path.home() / ".config" / "caelestia" / "ai-config.json"
 KEYS_FILE = Path.home() / ".config" / "caelestia" / "ai-keys.json"
@@ -90,6 +92,32 @@ CHAT_SYSTEM_PROMPT = (
     "- Whenever your answer includes source code, config snippets, or shell commands, "
     "wrap each one in a fenced Markdown code block with a language tag (e.g. ```python, ```bash)."
 )
+
+OLLAMA_CHAT_SYSTEM_PROMPT = (
+    "You are Caelestia AI on Arch Linux + Hyprland. Be concise and use Markdown."
+)
+
+OLLAMA_AGENT_INFO_PROMPT = (
+    "You are Caelestia AI on Arch Linux + Hyprland (Agent mode: windows, workspaces, apps, "
+    "terminal, volume, brightness, media, Caelestia shell, files, shell commands, docs, images). "
+    "Be concise and use Markdown."
+)
+
+OLLAMA_AGENT_TOOL_PROMPT = (
+    "You are Caelestia AI on Arch Linux + Hyprland. "
+    "Use tools for requested actions; report tool results concisely and honestly. "
+    "Never claim success if a tool failed."
+)
+
+OLLAMA_SETUP_TOOLS = {
+    "get_desktop_state",
+    "focus_window",
+    "list_directory",
+    "read_file",
+    "inspect_screen",
+    "read_clipboard",
+    "get_system_stats",
+}
 
 CHAT_MODE_NOTE = (
     "\n\nIMPORTANT: Agent Tools are currently OFF (Chat mode). You can NOT write files to arbitrary paths, run commands, or "
@@ -232,6 +260,29 @@ def cmd_models() -> int:
 def cmd_list_nvidia_models() -> int:
     emit(fetch_nvidia_models())
     return 0
+
+
+def cmd_warm_ollama(model_override: str = "") -> int:
+    cfg = load_config()
+    model = (model_override or str(cfg.get("ollamaModel") or "llama3.2:latest")).strip()
+    if not model:
+        emit({"ok": False, "error": "No Ollama model configured"})
+        return 0
+    body = {"model": model, "keep_alive": OLLAMA_KEEP_ALIVE}
+    req = urllib.request.Request(
+        f"{OLLAMA_BASE}/api/chat",
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            resp.read()
+        emit({"ok": True, "model": model})
+        return 0
+    except Exception as exc:
+        emit({"ok": False, "model": model, "error": str(exc)})
+        return 0
 
 
 def cmd_save_config() -> int:
@@ -618,14 +669,69 @@ def _safe_parse_args(raw_args: Any) -> dict[str, Any]:
     return {}
 
 
+def _latest_user_turn_info(api_messages: list[dict[str, Any]]) -> tuple[str, bool]:
+    """Return (latest_user_text, has_attachments) from built API messages."""
+    for msg in reversed(api_messages):
+        if msg.get("role") != "user":
+            continue
+        content = msg.get("content", "")
+        if isinstance(content, list):
+            texts = [str(p.get("text", "")) for p in content if p.get("type") == "text"]
+            joined = "\n".join(texts)
+            has_img = any(p.get("type") == "image_url" for p in content)
+            has_att = has_img or "--- Attached " in joined or "[Attached " in joined
+            return joined, has_att
+        text = str(content)
+        has_att = "--- Attached " in text or "[Attached " in text
+        return text, has_att
+    return "", False
+
+
+def _trim_ollama_messages(messages: list[dict[str, Any]], max_chars: int = OLLAMA_MAX_HISTORY_CHARS) -> list[dict[str, Any]]:
+    """Keep system prompt + most recent turns within a safe local context budget."""
+    if not messages:
+        return messages
+    sys_msgs = [m for m in messages[:1] if m.get("role") == "system"]
+    rest = messages[1:] if sys_msgs else list(messages)
+    if not rest:
+        return sys_msgs
+
+    def _msg_size(m: dict[str, Any]) -> int:
+        c = m.get("content", "")
+        if isinstance(c, list):
+            return sum(len(str(p.get("text", ""))) for p in c if p.get("type") == "text")
+        return len(str(c)) + (len(json.dumps(m["tool_calls"])) if m.get("tool_calls") else 0)
+
+    # Always preserve the current turn (from the last user message onward).
+    last_user_idx = -1
+    for i in range(len(rest) - 1, -1, -1):
+        if rest[i].get("role") == "user":
+            last_user_idx = i
+            break
+
+    kept: list[dict[str, Any]] = []
+    used = sum(_msg_size(m) for m in sys_msgs)
+    for i in range(len(rest) - 1, -1, -1):
+        m = rest[i]
+        sz = _msg_size(m)
+        must_keep = last_user_idx >= 0 and i >= last_user_idx
+        if not must_keep and kept and used + sz > max_chars:
+            break
+        kept.append(m)
+        used += sz
+    kept.reverse()
+    return sys_msgs + kept
+
+
 def _stream_ollama_turn(
     messages: list[dict[str, Any]],
     model: str,
     tools: list[dict[str, Any]] | None,
 ) -> tuple[str, list[dict[str, Any]]]:
     """Run one Ollama /api/chat streaming turn."""
+    trimmed = _trim_ollama_messages(messages)
     ollama_msgs: list[dict[str, Any]] = []
-    for msg in messages:
+    for msg in trimmed:
         role = msg.get("role")
         content = msg.get("content", "")
         if isinstance(content, list):
@@ -660,6 +766,7 @@ def _stream_ollama_turn(
         "model": model,
         "messages": ollama_msgs,
         "stream": True,
+        "keep_alive": OLLAMA_KEEP_ALIVE,
     }
     if tools:
         body["tools"] = tools
@@ -887,13 +994,29 @@ def _run_agent_loop(
     cfg: dict[str, Any],
 ) -> int:
     emit({"type": "meta", "provider": provider, "model": model})
-    if agent_mode:
-        tools: list[dict[str, Any]] | None = ai_tools.get_tool_definitions()
+    resumed_from_tool = bool(api_messages and api_messages[-1].get("role") == "tool")
+    if provider == "ollama":
+        if agent_mode:
+            if resumed_from_tool:
+                # Resuming after a confirmed tool: let Ollama stream the summary directly.
+                tools: list[dict[str, Any]] | None = None
+                active_system_prompt = OLLAMA_AGENT_TOOL_PROMPT
+            else:
+                latest_text, has_atts = _latest_user_turn_info(api_messages)
+                routed = ai_tools.select_ollama_tools(latest_text, has_attachments=has_atts)
+                if routed:
+                    tools = routed
+                    active_system_prompt = OLLAMA_AGENT_TOOL_PROMPT
+                else:
+                    tools = None
+                    active_system_prompt = OLLAMA_AGENT_INFO_PROMPT
+        else:
+            # Passing tool schemas to Ollama activates its rigid JSON tool-call template on every turn.
+            tools = None
+            active_system_prompt = OLLAMA_CHAT_SYSTEM_PROMPT
+    elif agent_mode:
+        tools = ai_tools.get_tool_definitions()
         active_system_prompt = SYSTEM_PROMPT
-    elif provider == "ollama":
-        # Passing tool schemas to Ollama activates its rigid JSON tool-call template on every turn.
-        tools = None
-        active_system_prompt = CHAT_SYSTEM_PROMPT
     else:
         tools = ai_tools.get_companion_tool_definitions()
         active_system_prompt = SYSTEM_PROMPT + CHAT_MODE_NOTE
@@ -903,8 +1026,11 @@ def _run_agent_loop(
 
     ctx = {"keys": keys, "config": cfg}
     emitted_any = False
+    max_rounds = 4 if provider == "ollama" else 6
+    seen_ollama_calls: set[tuple[str, str]] = set()
+    used_ollama_tools: set[str] = set()
 
-    for _round in range(6):
+    for _round in range(max_rounds):
         try:
             if provider == "nvidia":
                 api_key = keys.get("nvidia", "")
@@ -957,7 +1083,7 @@ def _run_agent_loop(
                         # Fall back cleanly when a local Ollama model doesn't support tool schemas.
                         tools = None
                         if _round == 0 and api_messages and api_messages[0].get("role") == "system":
-                            api_messages[0]["content"] = CHAT_SYSTEM_PROMPT
+                            api_messages[0]["content"] = OLLAMA_CHAT_SYSTEM_PROMPT
                         text_out, tool_calls = _stream_ollama_turn(api_messages, model, None)
                     else:
                         emit({"type": "error", "message": f"OLLAMA HTTP {exc.code}: {err_body}"})
@@ -992,11 +1118,29 @@ def _run_agent_loop(
             emit({"type": "done"})
             return 0
 
+        if provider == "ollama":
+            # Prevent small local models from looping on identical repeated tool calls.
+            deduped_calls: list[dict[str, Any]] = []
+            for tc in tool_calls:
+                fn = tc.get("function") or {}
+                sig = (str(fn.get("name") or ""), str(fn.get("arguments") or "{}"))
+                if sig in seen_ollama_calls:
+                    continue
+                seen_ollama_calls.add(sig)
+                deduped_calls.append(tc)
+            if not deduped_calls:
+                tools = None
+                continue
+            tool_calls = deduped_calls
+
         api_messages.append({
             "role": "assistant",
             "content": text_out or "",
             "tool_calls": tool_calls,
         })
+
+        round_any_failed = False
+        round_executed_names: list[str] = []
 
         for idx, tc in enumerate(tool_calls):
             fn_name = tc["function"]["name"]
@@ -1060,6 +1204,10 @@ def _run_agent_loop(
                 return 0
 
             result = ai_tools.execute_tool(fn_name, args, ctx)
+            round_executed_names.append(fn_name)
+            used_ollama_tools.add(fn_name)
+            if not result.get("success"):
+                round_any_failed = True
             summary = result.get("message") or result.get("note") or result.get("error") or ("Done" if result.get("success") else "Failed")
             emit({
                 "type": "tool_event",
@@ -1082,6 +1230,19 @@ def _run_agent_loop(
                 "name": fn_name,
                 "content": json.dumps(result, ensure_ascii=False),
             })
+
+        if provider == "ollama" and tools:
+            # Drop tool schemas once a single-step action finishes so Ollama streams the final summary immediately.
+            remaining_tools = [t for t in tools if (t.get("function") or {}).get("name") not in used_ollama_tools]
+            needs_followup_tools = (
+                bool(remaining_tools)
+                and all(n in OLLAMA_SETUP_TOOLS for n in round_executed_names)
+                and _round < max_rounds - 2
+            ) or (round_any_failed and _round == 0)
+            if needs_followup_tools and not round_any_failed:
+                tools = remaining_tools
+            elif not needs_followup_tools:
+                tools = None
 
     emit({"type": "done"})
     return 0
@@ -1212,6 +1373,8 @@ def main() -> int:
     cmd = sys.argv[1]
     if cmd == "models":
         return cmd_models()
+    if cmd == "warm-ollama":
+        return cmd_warm_ollama(sys.argv[2] if len(sys.argv) >= 3 else "")
     if cmd == "list-nvidia-models":
         return cmd_list_nvidia_models()
     if cmd == "save-config":

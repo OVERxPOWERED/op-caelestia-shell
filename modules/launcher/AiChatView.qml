@@ -188,7 +188,7 @@ Item {
         WindowFactory.create();
     }
 
-    Component.onCompleted: AiChat.refreshModels()
+    Component.onCompleted: AiChat.refreshModels(true)
 
     Connections {
         function onMessageAppended(): void {
@@ -802,7 +802,8 @@ Item {
                                     id: bodyBlocksCol
 
                                     readonly property string rawBody: {
-                                        const body = msgWrap.modelData.content || "";
+                                        const isActiveStream = !msgWrap.isUser && msgWrap.modelData.streaming && msgWrap.modelData.id === AiChat.streamingMessageId;
+                                        const body = isActiveStream ? AiChat.streamingContent : (msgWrap.modelData.content || "");
                                         if (!body && !msgWrap.isUser && msgWrap.modelData.streaming)
                                             return Tr.tr("Thinking / executing tools…");
                                         return body;

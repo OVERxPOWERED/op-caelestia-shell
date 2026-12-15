@@ -42,6 +42,10 @@ Singleton {
     property bool showToolTrace: true
 
     property bool streaming: false
+    property string streamingMessageId: ""
+    property string streamingContent: ""
+    property string _pendingDelta: ""
+    property bool _warmAfterRefresh: false
     property bool ollamaOnline: false
     property var ollamaModels: ["llama3.2:latest"]
     property var capabilities: ({
@@ -218,9 +222,20 @@ Singleton {
     signal messageAppended
     signal streamUpdated
 
-    function refreshModels(): void {
+    function refreshModels(warmLocal = false): void {
+        if (warmLocal)
+            _warmAfterRefresh = true;
         if (!modelsProc.running)
             modelsProc.running = true;
+        else if (warmLocal)
+            warmOllama();
+    }
+
+    function warmOllama(): void {
+        if (provider !== "ollama" || !ollamaOnline || !ollamaModel || streaming || warmOllamaProc.running)
+            return;
+        warmOllamaProc.command = ["python3", "-u", scriptPath, "warm-ollama", ollamaModel];
+        warmOllamaProc.running = true;
     }
 
     function fetchNvidiaCatalog(): void {
@@ -260,6 +275,8 @@ Singleton {
             return;
         }
         saveConfig();
+        if (providerId === "ollama")
+            warmOllama();
     }
 
     function setModelForProvider(providerId: string, modelName: string): void {
@@ -278,6 +295,8 @@ Singleton {
             ollamaModel = clean;
         }
         saveConfig();
+        if (providerId === "ollama")
+            warmOllama();
     }
 
     function removeCustomNvidiaModel(modelName: string): void {
@@ -479,6 +498,10 @@ Singleton {
     }
 
     function _resetActiveSessionState(clearId: bool): void {
+        deltaFlushTimer.stop();
+        streamingMessageId = "";
+        streamingContent = "";
+        _pendingDelta = "";
         if (clearId)
             activeChatId = "";
         messages = [];
@@ -632,11 +655,14 @@ Singleton {
     }
 
     function resolveToolCard(msgId: string, approved: bool): void {
+        flushPendingDelta();
         let resumeState = null;
+        let existingContent = "";
         const updated = messages.map(m => {
             if (m.id !== msgId || !m.toolCard)
                 return m;
             resumeState = m.toolCard.resumeState || null;
+            existingContent = m.content || "";
             const copy = Object.assign({}, m);
             copy.streaming = Boolean(resumeState);
             copy.toolCard = Object.assign({}, m.toolCard, {
@@ -650,6 +676,9 @@ Singleton {
 
         if (streaming)
             stop();
+        streamingMessageId = msgId;
+        streamingContent = existingContent;
+        _pendingDelta = "";
         streaming = true;
         resumeProc.pendingPayload = JSON.stringify({
             approved: approved,
@@ -658,7 +687,22 @@ Singleton {
         resumeProc.running = true;
     }
 
+    function flushPendingDelta(): void {
+        deltaFlushTimer.stop();
+        if (!_pendingDelta)
+            return;
+        streamingContent += _pendingDelta;
+        _pendingDelta = "";
+        if (messages.length > 0) {
+            const last = messages[messages.length - 1];
+            if (last && last.role === "assistant" && last.id === streamingMessageId)
+                last.content = streamingContent;
+        }
+        streamUpdated();
+    }
+
     function stop(): void {
+        flushPendingDelta();
         if (chatProc.running)
             chatProc.running = false;
         if (resumeProc.running)
@@ -670,13 +714,25 @@ Singleton {
     }
 
     function finalizeStreamingMessage(hadError: bool, errorMsg = ""): void {
-        if (messages.length === 0)
+        flushPendingDelta();
+        if (messages.length === 0) {
+            streamingMessageId = "";
+            streamingContent = "";
             return;
+        }
         const lastIdx = messages.length - 1;
         const last = messages[lastIdx];
-        if (!last || last.role !== "assistant")
+        if (!last || last.role !== "assistant") {
+            streamingMessageId = "";
+            streamingContent = "";
             return;
+        }
+        const finalContent = last.id === streamingMessageId ? streamingContent : (last.content || "");
+        streamingMessageId = "";
+        streamingContent = "";
+        _pendingDelta = "";
         const copy = Object.assign({}, last, {
+            content: finalContent,
             streaming: false,
             error: hadError ? errorMsg : last.error
         });
@@ -701,14 +757,17 @@ Singleton {
                 return;
 
             if (ev.type === "delta" && ev.text) {
-                const updated = Object.assign({}, last, {
-                    content: last.content + ev.text
-                });
-                const next = [...messages];
-                next[lastIdx] = updated;
-                messages = next;
-                streamUpdated();
+                if (streamingMessageId !== last.id) {
+                    streamingMessageId = last.id;
+                    streamingContent = last.content || "";
+                }
+                _pendingDelta += ev.text;
+                if (streamingContent.length === 0)
+                    flushPendingDelta();
+                else if (!deltaFlushTimer.running)
+                    deltaFlushTimer.start();
             } else if (ev.type === "tool_event" && ev.tool) {
+                flushPendingDelta();
                 const existing = [...(last.toolEvents || [])];
                 const idx = existing.findIndex(t => t.id === ev.tool.id);
                 if (idx >= 0)
@@ -716,6 +775,7 @@ Singleton {
                 else
                     existing.push(ev.tool);
                 const updated = Object.assign({}, last, {
+                    content: last.id === streamingMessageId ? streamingContent : (last.content || ""),
                     toolEvents: existing
                 });
                 const next = [...messages];
@@ -723,8 +783,10 @@ Singleton {
                 messages = next;
                 streamUpdated();
             } else if (ev.type === "artifact" && ev.artifact) {
+                flushPendingDelta();
                 const arts = [...(last.artifacts || []), ev.artifact];
                 const updated = Object.assign({}, last, {
+                    content: last.id === streamingMessageId ? streamingContent : (last.content || ""),
                     artifacts: arts
                 });
                 const next = [...messages];
@@ -733,10 +795,12 @@ Singleton {
                 syncActiveChat();
                 streamUpdated();
             } else if (ev.type === "tool_confirm" && ev.tool) {
+                flushPendingDelta();
                 const card = Object.assign({}, ev.tool, {
                     resumeState: ev.resumeState || null
                 });
                 const updated = Object.assign({}, last, {
+                    content: last.id === streamingMessageId ? streamingContent : (last.content || ""),
                     streaming: false,
                     toolCard: card
                 });
@@ -744,6 +808,8 @@ Singleton {
                 next[lastIdx] = updated;
                 messages = next;
                 streaming = false;
+                streamingMessageId = "";
+                streamingContent = "";
                 streamUpdated();
             } else if (ev.type === "error") {
                 streaming = false;
@@ -803,6 +869,10 @@ Singleton {
         };
 
         const nextHistory = [...messages, userMsg, assistantMsg];
+        deltaFlushTimer.stop();
+        streamingMessageId = assistantMsg.id;
+        streamingContent = "";
+        _pendingDelta = "";
         messages = nextHistory;
         streaming = true;
         syncActiveChat(text || userMsg.content);
@@ -910,11 +980,27 @@ Singleton {
                     }
                     if (root.ollamaOnline && root.ollamaModels.length > 0 && !root.ollamaModels.includes(root.ollamaModel))
                         root.ollamaModel = root.ollamaModels[0];
+                    if (root._warmAfterRefresh) {
+                        root._warmAfterRefresh = false;
+                        root.warmOllama();
+                    }
                 } catch (e) {
                     console.warn("AiChat models parse error:", e);
                 }
             }
         }
+    }
+
+    Timer {
+        id: deltaFlushTimer
+
+        interval: 40
+        repeat: false
+        onTriggered: root.flushPendingDelta()
+    }
+
+    Process {
+        id: warmOllamaProc
     }
 
     Process {

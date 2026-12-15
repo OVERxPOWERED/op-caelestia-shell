@@ -693,6 +693,230 @@ def get_companion_tool_definitions() -> list[dict[str, Any]]:
     return [t for t in get_tool_definitions() if t.get("function", {}).get("name") in allowed]
 
 
+_COMPACT_TOOL_DESCRIPTIONS: dict[str, str] = {
+    "get_desktop_state": "List active window, open windows, workspaces, and monitors.",
+    "get_system_stats": "Read CPU, RAM, battery, volume, and brightness.",
+    "read_clipboard": "Read text from Wayland clipboard.",
+    "inspect_screen": "Capture and visually inspect active window or fullscreen.",
+    "switch_workspace": "Switch Hyprland workspace by ID or name.",
+    "focus_window": "Focus an open window by class, title, or address.",
+    "move_window": "Move active or matching window to a workspace.",
+    "launch_app": "Launch a GUI app/binary (use open_terminal for CLI/TUI apps).",
+    "open_terminal": "Open foot terminal (optional workspace, working_dir, command).",
+    "set_volume": "Set audio volume (0-150) or mute state.",
+    "set_brightness": "Set screen brightness percent (1-100).",
+    "media_control": "Control MPRIS playback (play_pause/next/previous/stop).",
+    "shell_control": "Control Caelestia shell (wallpaper/mode/drawer/dnd/gamemode/pomodoro/lock/screenshot/nexus/toast).",
+    "watch_terminal_task": "Watch active terminal command or PID and notify on finish.",
+    "read_file": "Read a local text/code file.",
+    "list_directory": "List files and folders in a directory.",
+    "create_document": "Save PDF/MD/TXT/HTML/CSV/JSON doc in ~/Documents/Caelestia-AI/.",
+    "generate_image": "Generate or edit an image using companion image model.",
+    "mouse_click": "Click screen coordinates (x, y).",
+    "type_text": "Type text into focused window (optional press_enter).",
+    "press_hotkey": "Press key or shortcut (e.g. ctrl+c, Return) in focused window.",
+    "write_file": "Write or overwrite a file at an explicit path.",
+    "run_command": "Run a bash command and return stdout/stderr.",
+    "kill_process": "Terminate a process by PID.",
+}
+
+_COMPACT_PARAM_HINTS: dict[tuple[str, str], str] = {
+    ("set_volume", "volume_percent"): "0-150",
+    ("set_brightness", "percent"): "1-100",
+    ("shell_control", "target"): "dark|light|drawer|on|off|toggle|msg",
+    ("open_terminal", "working_dir"): "dir path",
+    ("open_terminal", "command"): "shell cmd",
+    ("create_document", "filename"): "name only",
+}
+
+_CAPABILITY_QUESTION_RE = re.compile(
+    r"\b(?:what|which)\s+(?:are\s+)?(?:the\s+)?(?:different\s+|various\s+|all\s+)?(?:tasks?|things?|actions?|tools?|commands?|features?|capabilities)\s+(?:that\s+)?(?:you\s+can|can\s+you|do\s+you)\b"
+    r"|\bwhat\s+can\s+you\s+do\b"
+    r"|\bwhat\s+do\s+you\s+do\b"
+    r"|\blist\s+your\s+(?:tools?|capabilities|features|actions?)\b"
+    r"|\bwho\s+are\s+you\b",
+    re.IGNORECASE,
+)
+
+_INFO_QUESTION_RE = re.compile(
+    r"^\s*(?:how\s+(?:do|can|to|would|should)\b"
+    r"|what\s+(?:is|are|does|was|were|makes?)\b"
+    r"|why\s+(?:is|are|does|do|did|would)\b"
+    r"|explain\b|describe\b|compare\b|define\b|difference\s+between\b|tell\s+me\s+about\b|summarize\b)",
+    re.IGNORECASE,
+)
+
+_LIVE_STATE_RE = re.compile(
+    r"\b(?:my\s+(?:cpu|ram|memory|battery|volume|brightness|screen|clipboard|windows?|desktop|system|files?|folder|directory|workspace|disk|storage|ip|wifi|network|processes?|terminal)"
+    r"|open\s+windows?|active\s+window|focused\s+window|currently\s+(?:open|focused|running|playing)"
+    r"|on\s+my\s+(?:screen|clipboard|system|machine|laptop|pc)"
+    r"|do\s+i\s+have\b.*\binstalled\b|is\s+[a-z0-9_.-]+\s+installed\b"
+    r"|check\s+(?:my|if|the)\s+(?:cpu|ram|memory|battery|disk|volume|brightness|windows?|clipboard|status|service|process))\b",
+    re.IGNORECASE,
+)
+
+_EXPLICIT_PATH_RE = re.compile(r"(?:~/|\./|/(?:home|etc|var|usr|tmp|opt|proc|sys|mnt|srv)/[\w./-]+)")
+_FILE_EXT_RE = re.compile(r"\b[\w.-]+\.(?:py|qml|js|ts|tsx|jsx|json|ya?ml|toml|ini|conf|cfg|sh|bash|fish|zsh|lua|c|cpp|h|hpp|rs|go|html|css|scss|xml|csv|log|md|txt|pdf|sql|nix)\b", re.IGNORECASE)
+_TUI_APPS_RE = re.compile(r"\b(?:nvim|neovim|vim|nano|helix|btop|htop|yazi|lazygit|ranger|tmux|ssh)\b", re.IGNORECASE)
+_GUI_APPS_RE = re.compile(
+    r"\b(?:firefox|zen|chrome|chromium|brave|vivaldi|librewolf|spotify|discord|vesktop|telegram|signal|slack|obsidian|code|vscode|vscodium|vlc|mpv|steam|thunar|nautilus|dolphin|gimp|inkscape|blender|obs|libreoffice|kitty|alacritty|wezterm|ghostty|foot|browser|file\s+manager|editor|music\s+player|calculator|settings)\b",
+    re.IGNORECASE,
+)
+
+
+def get_compact_tool_definitions(names: list[str] | None = None) -> list[dict[str, Any]]:
+    """Compact tool schemas for local Ollama models to keep prompt tokens and latency low."""
+    wanted = set(names) if names is not None else None
+    out: list[dict[str, Any]] = []
+    for raw in get_tool_definitions():
+        fn = raw.get("function") or {}
+        name = str(fn.get("name") or "")
+        if wanted is not None and name not in wanted:
+            continue
+        params = fn.get("parameters") or {"type": "object", "properties": {}}
+        c_props: dict[str, Any] = {}
+        for p_name, p_spec in (params.get("properties") or {}).items():
+            entry: dict[str, Any] = {"type": p_spec.get("type", "string")}
+            if "enum" in p_spec:
+                entry["enum"] = p_spec["enum"]
+            if "items" in p_spec:
+                entry["items"] = p_spec["items"]
+            hint = _COMPACT_PARAM_HINTS.get((name, p_name))
+            if hint:
+                entry["description"] = hint
+            c_props[p_name] = entry
+        c_params: dict[str, Any] = {"type": "object", "properties": c_props}
+        if params.get("required"):
+            c_params["required"] = params["required"]
+        out.append({
+            "type": "function",
+            "function": {
+                "name": name,
+                "description": _COMPACT_TOOL_DESCRIPTIONS.get(name, str(fn.get("description") or "")[:72]),
+                "parameters": c_params,
+            },
+        })
+    return out
+
+
+def select_ollama_tools(user_text: str, has_attachments: bool = False, max_tools: int = 4) -> list[dict[str, Any]]:
+    """Select only the relevant compact tools for a local Ollama agent turn (empty list for normal Q&A)."""
+    text = (user_text or "").strip()
+    if not text:
+        return []
+    tl = text.lower()
+
+    # Pure capability/meta questions should answer directly in text without invoking tools.
+    if _CAPABILITY_QUESTION_RE.search(tl):
+        return []
+
+    selected: list[str] = []
+
+    def add(name: str) -> None:
+        if name not in selected:
+            selected.append(name)
+
+    has_path = bool(_EXPLICIT_PATH_RE.search(text))
+    has_file_ext = bool(_FILE_EXT_RE.search(text))
+
+    # 1. Explicit artifact creation (images & formatted documents)
+    if re.search(r"\b(?:generate|create|draw|render|make|paint|edit)\b.{0,32}\b(?:image|picture|photo|artwork|illustration|logo|icon|wallpaper\s+image|drawing)\b|\bflux\b", tl):
+        add("generate_image")
+    if re.search(r"\b(?:create|generate|make|export|save|write)\b.{0,36}\b(?:pdf|cheat\s*sheet|cheatsheet|report|document|doc|markdown\s+file|notes?\s+file|html\s+report)\b", tl):
+        add("create_document")
+
+    # 2. Screen inspection & clipboard
+    if re.search(r"\b(?:inspect|see|look\s+at|check|analyze|read|describe|what(?:'s|\s+is)\s+on)\b.{0,20}\b(?:my\s+)?screen\b", tl):
+        add("inspect_screen")
+    if not has_attachments and re.search(r"\b(?:read|check|show|get|what(?:'s|\s+is)\s+(?:on|in))\b.{0,20}\bclipboard\b|\bclipboard\b.{0,20}\b(?:content|text|copied)\b", tl):
+        add("read_clipboard")
+
+    # 3. Hardware controls & system stats
+    if re.search(r"\b(?:set|change|turn|raise|lower|increase|decrease|adjust|mute|unmute)\b.{0,24}\b(?:volume|audio|sound|speaker)\b|\b(?:mute|unmute)\b|\bvolume\s+(?:to\s+)?\d+", tl):
+        add("set_volume")
+    if re.search(r"\b(?:set|change|turn|raise|lower|increase|decrease|adjust|dim|brighten)\b.{0,24}\b(?:brightness|backlight|screen)\b|\bbrightness\s+(?:to\s+)?\d+", tl):
+        add("set_brightness")
+    if re.search(r"\b(?:play|pause|resume|stop|next|previous|prev|skip)\b.{0,20}\b(?:music|song|track|media|playback|audio|spotify|video)\b|\b(?:play/pause|play_pause|pause\s+it|next\s+track|prev(?:ious)?\s+track)\b", tl):
+        add("media_control")
+    if re.search(r"\b(?:cpu|ram|memory|battery|system\s+stats?|sys\s+stats?|uptime|resource\s+usage)\b", tl):
+        if re.search(r"\b(?:check|show|get|what|how\s+much|current|my|usage|status|stats?|level|left|percent)\b", tl):
+            add("get_system_stats")
+
+    # 4. Caelestia shell controls
+    if re.search(
+        r"\b(?:random\s+wallpaper|change\s+(?:the\s+)?wallpaper|next\s+wallpaper|new\s+wallpaper"
+        r"|(?:dark|light)\s+mode|(?:set|switch|toggle)\s+(?:to\s+)?(?:dark|light)"
+        r"|(?:toggle|open|show|close)\s+(?:the\s+)?(?:clipboard|quicknote|overview|dashboard|sidebar|utilities|dock|launcher|nexus)"
+        r"|open\s+nexus|send\s+(?:a\s+)?toast|\bdnd\b|do\s+not\s+disturb|game\s*mode|idle\s+inhibit|caffeine|pomodoro"
+        r"|lock\s+(?:the\s+)?screen|lock\s+my\s+(?:pc|laptop|desktop|session)"
+        r"|(?:take|capture)\s+(?:a\s+)?screenshot)\b",
+        tl,
+    ):
+        add("shell_control")
+
+    # 5. Desktop / Hyprland windows & workspaces
+    if re.search(r"\b(?:list|show|what|which|check|get)\b.{0,24}\b(?:open\s+windows?|active\s+window|focused\s+window|windows?|workspaces?|monitors?|desktop\s+state)\b", tl):
+        add("get_desktop_state")
+    if re.search(r"\b(?:switch|go|jump|change)\b.{0,18}\b(?:workspace|ws)\b", tl):
+        add("switch_workspace")
+    if re.search(r"\bmove\b.{0,28}\b(?:window|workspace|ws)\b", tl):
+        add("move_window")
+    if re.search(r"\b(?:focus|activate|bring\s+up|switch\s+to)\b.{0,28}\b(?:window|firefox|chrome|kitty|foot|code|vscode|discord|spotify|terminal|browser|obsidian)\b|\bfocus\s+[a-z0-9_.-]+", tl):
+        add("focus_window")
+
+    # 6. Terminal & App launching
+    if re.search(r"\b(?:watch|track|monitor)\b.{0,24}\b(?:terminal|build|command|task|pid)\b|\bnotify\b.{0,24}\b(?:finish|done|complete)\b", tl):
+        add("watch_terminal_task")
+    if re.search(r"\b(?:open|launch|start|run)\b.{0,24}\b(?:terminal|foot|shell)\b", tl) or (
+        re.search(r"\b(?:open|launch|start|run)\b", tl) and _TUI_APPS_RE.search(tl)
+    ):
+        add("open_terminal")
+    if re.search(r"\b(?:open|launch|start)\b", tl) and _GUI_APPS_RE.search(tl) and not _TUI_APPS_RE.search(tl):
+        add("launch_app")
+
+    # 7. Synthetic input (Ring 2)
+    if re.search(r"\b(?:click|double[- ]?click|right[- ]?click|middle[- ]?click)\b.{0,24}\b(?:\d+|at|coords?|coordinates?|position)\b", tl):
+        add("mouse_click")
+    if re.search(r"\b(?:type|enter\s+text|input\s+text)\b.{1,40}", tl) and not re.search(r"\b(?:what\s+type|file\s+type|data\s+type|type\s+of)\b", tl):
+        add("type_text")
+    if re.search(r"\b(?:press|send)\b.{0,20}\b(?:hotkey|shortcut|key|return|enter|escape|tab|ctrl\+|alt\+|shift\+|super\+)\b|\b(?:ctrl|alt|shift|super)\+[a-z0-9]+\b", tl):
+        add("press_hotkey")
+
+    # 8. Files & directories
+    if re.search(r"\b(?:write|save|create|edit|modify|update|overwrite|put)\b", tl) and (has_path or has_file_ext):
+        if "create_document" not in selected or has_path:
+            add("write_file")
+    if re.search(r"\b(?:list|ls|show|what\s+files|folders?\s+in|files?\s+in|contents?\s+of)\b", tl) and (
+        has_path or re.search(r"\b(?:directory|folder|dir|desktop|downloads|documents|home|pictures|videos|projects?)\b", tl)
+    ):
+        add("list_directory")
+    if re.search(r"\b(?:read|cat|show|view|inspect|open|check|print)\b", tl) and (has_path or has_file_ext):
+        add("read_file")
+
+    # 9. Processes & arbitrary shell commands (Ring 3)
+    if re.search(r"\b(?:kill|terminate|pkill|killall|stop\s+process)\b.{0,20}\b(?:pid|\d+|process|[a-z0-9_.-]+)\b", tl):
+        add("kill_process")
+    if re.search(
+        r"\b(?:run|execute)\s+(?:the\s+)?(?:command|cmd|bash|shell)\b"
+        r"|^\s*(?:run|execute)\s+[`'\"]?[a-z0-9_./-]+"
+        r"|\b(?:do\s+i\s+have\b.*\binstalled|is\s+[a-z0-9_.-]+\s+installed)\b"
+        r"|\b(?:check|show|get|run)\b.{0,24}\b(?:pacman|yay|systemctl|journalctl|git\s+status|git\s+log|docker|df\s+-h|free\s+-h|uname|lsblk|ip\s+addr|disk\s+space|disk\s+usage|running\s+processes|services?)\b",
+        tl,
+    ):
+        add("run_command")
+
+    # If the prompt is phrased as an informational/how-to question ("how do I...", "explain...", "what is...")
+    # and didn't ask about live local state or explicit artifact/path actions, keep it pure chat (no tools).
+    if _INFO_QUESTION_RE.search(text) and not _LIVE_STATE_RE.search(tl):
+        if not any(t in selected for t in ("generate_image", "create_document", "write_file", "read_file", "list_directory")):
+            return []
+
+    if not selected:
+        return []
+
+    return get_compact_tool_definitions(selected[:max_tools])
+
+
 def describe_tool_action(name: str, args: dict[str, Any]) -> tuple[str, str, str]:
     """Return (title, category, command_preview) for UI cards."""
     ring = TOOL_RINGS.get(name, 3)

@@ -79,7 +79,16 @@ SYSTEM_PROMPT = (
     "- NEVER report an action succeeded unless the tool returned `success: true`. If a tool returns `success: false`, explain the error honestly.\n"
     "- Use `create_document` ONLY for reports/notes/PDFs (saved in ~/Documents/Caelestia-AI/). To create or edit a file at a specific path the user named (code, scripts, configs), use `write_file` with that exact path, and state the real path the tool returned.\n"
     "- Never claim a file exists at a path unless a tool result confirmed that exact path.\n"
+    "- Only invoke a tool when the user asks you to perform a desktop/system action, inspect live state, or create a file/image. For general questions, concepts, or 'how-to' explanations, reply directly in text without calling any tool.\n"
     "- Whenever your answer includes source code, config snippets, or shell commands, wrap each one in a fenced Markdown code block with a language tag (e.g. ```python, ```bash)."
+)
+
+CHAT_SYSTEM_PROMPT = (
+    "You are Caelestia AI on Arch Linux + Hyprland. "
+    "Be concise, direct, and factual. Keep answers scannable inside the desktop launcher.\n"
+    "- Answer questions directly in clear Markdown. Never output raw JSON tool/function calls.\n"
+    "- Whenever your answer includes source code, config snippets, or shell commands, "
+    "wrap each one in a fenced Markdown code block with a language tag (e.g. ```python, ```bash)."
 )
 
 CHAT_MODE_NOTE = (
@@ -498,6 +507,8 @@ def _build_openai_messages(history: list[dict[str, Any]]) -> list[dict[str, Any]
         if role == "tool":
             api_msgs.append(msg)
             continue
+        if role == "assistant" and not msg.get("tool_calls") and not str(msg.get("content", "")).strip():
+            continue
         if role == "assistant" and msg.get("tool_calls"):
             api_msgs.append({
                 "role": "assistant",
@@ -594,6 +605,19 @@ def _stream_openai_turn(
     return "".join(full_content), ordered_calls
 
 
+def _safe_parse_args(raw_args: Any) -> dict[str, Any]:
+    if isinstance(raw_args, dict):
+        return raw_args
+    if isinstance(raw_args, str) and raw_args.strip():
+        try:
+            parsed = json.loads(raw_args)
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception:
+            pass
+    return {}
+
+
 def _stream_ollama_turn(
     messages: list[dict[str, Any]],
     model: str,
@@ -618,12 +642,14 @@ def _stream_ollama_turn(
             ollama_msgs.append(entry)
         else:
             entry = {"role": role, "content": str(content)}
+            if role == "tool" and msg.get("name"):
+                entry["tool_name"] = msg["name"]
             if msg.get("tool_calls"):
                 entry["tool_calls"] = [
                     {
                         "function": {
                             "name": tc["function"]["name"],
-                            "arguments": json.loads(tc["function"].get("arguments") or "{}"),
+                            "arguments": _safe_parse_args(tc["function"].get("arguments")),
                         }
                     }
                     for tc in msg["tool_calls"]
@@ -646,9 +672,10 @@ def _stream_ollama_turn(
     )
 
     full_content: list[str] = []
+    thinking_parts: list[str] = []
     tool_calls: list[dict[str, Any]] = []
 
-    with urllib.request.urlopen(req, timeout=120) as resp:
+    with urllib.request.urlopen(req, timeout=300) as resp:
         for raw_line in resp:
             line = raw_line.decode("utf-8", errors="replace").strip()
             if not line:
@@ -657,11 +684,15 @@ def _stream_ollama_turn(
                 chunk = json.loads(line)
             except json.JSONDecodeError:
                 continue
+            if chunk.get("error"):
+                raise RuntimeError(str(chunk["error"]))
             msg = chunk.get("message") or {}
             delta = msg.get("content") or ""
             if delta:
                 full_content.append(delta)
                 emit({"type": "delta", "text": delta})
+            elif msg.get("thinking"):
+                thinking_parts.append(str(msg["thinking"]))
             for idx, tc in enumerate(msg.get("tool_calls") or []):
                 fn = tc.get("function") or {}
                 raw_args = fn.get("arguments", {})
@@ -674,10 +705,20 @@ def _stream_ollama_turn(
             if chunk.get("done"):
                 break
 
-    return "".join(full_content), tool_calls
+    text_out = "".join(full_content)
+    if not text_out and not tool_calls and thinking_parts:
+        text_out = "".join(thinking_parts).strip()
+        if text_out:
+            emit({"type": "delta", "text": text_out})
+
+    return text_out, tool_calls
 
 
-def _build_gemini_payload(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None) -> dict[str, Any]:
+def _build_gemini_payload(
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]] | None,
+    system_prompt: str = SYSTEM_PROMPT,
+) -> dict[str, Any]:
     contents: list[dict[str, Any]] = []
     for msg in messages:
         role = msg.get("role")
@@ -722,7 +763,7 @@ def _build_gemini_payload(messages: list[dict[str, Any]], tools: list[dict[str, 
             contents.append({"role": g_role, "parts": parts})
 
     body: dict[str, Any] = {
-        "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+        "systemInstruction": {"parts": [{"text": system_prompt}]},
         "contents": contents,
         "generationConfig": {"temperature": 0.3, "maxOutputTokens": 2048},
     }
@@ -745,9 +786,10 @@ def _stream_gemini_turn(
     model: str,
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]] | None,
+    system_prompt: str = SYSTEM_PROMPT,
 ) -> tuple[str, list[dict[str, Any]]]:
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse&key={api_key}"
-    body = _build_gemini_payload(messages, tools)
+    body = _build_gemini_payload(messages, tools, system_prompt)
     req = urllib.request.Request(
         url,
         data=json.dumps(body).encode("utf-8"),
@@ -845,14 +887,22 @@ def _run_agent_loop(
     cfg: dict[str, Any],
 ) -> int:
     emit({"type": "meta", "provider": provider, "model": model})
-    if not agent_mode:
-        global SYSTEM_PROMPT
-        if CHAT_MODE_NOTE not in SYSTEM_PROMPT:
-            SYSTEM_PROMPT += CHAT_MODE_NOTE
-        if api_messages and api_messages[0].get("role") == "system":
-            api_messages[0]["content"] = SYSTEM_PROMPT
-    tools = ai_tools.get_tool_definitions() if agent_mode else ai_tools.get_companion_tool_definitions()
+    if agent_mode:
+        tools: list[dict[str, Any]] | None = ai_tools.get_tool_definitions()
+        active_system_prompt = SYSTEM_PROMPT
+    elif provider == "ollama":
+        # Passing tool schemas to Ollama activates its rigid JSON tool-call template on every turn.
+        tools = None
+        active_system_prompt = CHAT_SYSTEM_PROMPT
+    else:
+        tools = ai_tools.get_companion_tool_definitions()
+        active_system_prompt = SYSTEM_PROMPT + CHAT_MODE_NOTE
+
+    if api_messages and api_messages[0].get("role") == "system":
+        api_messages[0]["content"] = active_system_prompt
+
     ctx = {"keys": keys, "config": cfg}
+    emitted_any = False
 
     for _round in range(6):
         try:
@@ -897,9 +947,21 @@ def _run_agent_loop(
                 if not api_key:
                     emit({"type": "error", "message": "Gemini API key not configured. Add it in API Keys or Nexus > AI & automation."})
                     return 1
-                text_out, tool_calls = _stream_gemini_turn(api_key, model, api_messages, tools)
+                text_out, tool_calls = _stream_gemini_turn(api_key, model, api_messages, tools, active_system_prompt)
             elif provider == "ollama":
-                text_out, tool_calls = _stream_ollama_turn(api_messages, model, tools)
+                try:
+                    text_out, tool_calls = _stream_ollama_turn(api_messages, model, tools)
+                except urllib.error.HTTPError as exc:
+                    err_body = exc.read().decode("utf-8", errors="replace")[:360]
+                    if exc.code == 400 and tools and "tool" in err_body.lower():
+                        # Fall back cleanly when a local Ollama model doesn't support tool schemas.
+                        tools = None
+                        if _round == 0 and api_messages and api_messages[0].get("role") == "system":
+                            api_messages[0]["content"] = CHAT_SYSTEM_PROMPT
+                        text_out, tool_calls = _stream_ollama_turn(api_messages, model, None)
+                    else:
+                        emit({"type": "error", "message": f"OLLAMA HTTP {exc.code}: {err_body}"})
+                        return 1
             else:
                 emit({"type": "error", "message": f"Unsupported provider: {provider}"})
                 return 1
@@ -920,7 +982,13 @@ def _run_agent_loop(
                 text_out = cleaned_text
                 tool_calls = inline_calls
 
+        if text_out.strip() or tool_calls:
+            emitted_any = True
+
         if not tool_calls:
+            if not emitted_any:
+                emit({"type": "error", "message": f"{provider.upper()} returned an empty response."})
+                return 1
             emit({"type": "done"})
             return 0
 

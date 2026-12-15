@@ -231,8 +231,6 @@ Singleton {
     }
 
     function saveConfig(): void {
-        if (saveConfigProc.running)
-            return;
         saveConfigProc.pendingPayload = JSON.stringify({
             provider: provider,
             nvidiaModel: nvidiaModel,
@@ -248,6 +246,10 @@ Singleton {
             enableThinking: enableThinking,
             showToolTrace: showToolTrace
         });
+        if (saveConfigProc.running) {
+            saveConfigProc.resavePending = true;
+            return;
+        }
         saveConfigProc.running = true;
     }
 
@@ -906,6 +908,8 @@ Singleton {
                         if (typeof cfg.showToolTrace === "boolean")
                             root.showToolTrace = cfg.showToolTrace;
                     }
+                    if (root.ollamaOnline && root.ollamaModels.length > 0 && !root.ollamaModels.includes(root.ollamaModel))
+                        root.ollamaModel = root.ollamaModels[0];
                 } catch (e) {
                     console.warn("AiChat models parse error:", e);
                 }
@@ -939,10 +943,20 @@ Singleton {
         id: saveConfigProc
 
         property string pendingPayload: ""
+        property bool resavePending: false
 
         stdinEnabled: true
         command: ["python3", "-u", root.scriptPath, "save-config"]
-        onStarted: write(`${pendingPayload}\n`)
+        onStarted: {
+            resavePending = false;
+            write(`${pendingPayload}\n`);
+        }
+        onExited: {
+            if (resavePending) {
+                resavePending = false;
+                running = true;
+            }
+        }
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -1127,18 +1141,29 @@ Singleton {
         id: chatProc
 
         property string pendingPayload: ""
+        property string stderrBuffer: ""
 
         stdinEnabled: true
         command: ["python3", "-u", root.scriptPath, "chat"]
-        onStarted: write(`${pendingPayload}\n`)
-        onExited: {
+        onStarted: {
+            stderrBuffer = "";
+            write(`${pendingPayload}\n`);
+        }
+        onExited: (exitCode, exitStatus) => {
             if (root.streaming) {
                 root.streaming = false;
-                root.finalizeStreamingMessage(false);
+                const err = exitCode !== 0 ? (stderrBuffer.trim() || `AI backend exited with code ${exitCode}`) : "";
+                root.finalizeStreamingMessage(Boolean(err), err);
             }
         }
         stdout: SplitParser {
             onRead: line => root.handleStreamLine(line)
+        }
+        stderr: SplitParser {
+            onRead: line => {
+                if (chatProc.stderrBuffer.length < 1024)
+                    chatProc.stderrBuffer += (chatProc.stderrBuffer ? "\n" : "") + line;
+            }
         }
     }
 
@@ -1146,18 +1171,29 @@ Singleton {
         id: resumeProc
 
         property string pendingPayload: ""
+        property string stderrBuffer: ""
 
         stdinEnabled: true
         command: ["python3", "-u", root.scriptPath, "resume"]
-        onStarted: write(`${pendingPayload}\n`)
-        onExited: {
+        onStarted: {
+            stderrBuffer = "";
+            write(`${pendingPayload}\n`);
+        }
+        onExited: (exitCode, exitStatus) => {
             if (root.streaming) {
                 root.streaming = false;
-                root.finalizeStreamingMessage(false);
+                const err = exitCode !== 0 ? (stderrBuffer.trim() || `AI backend exited with code ${exitCode}`) : "";
+                root.finalizeStreamingMessage(Boolean(err), err);
             }
         }
         stdout: SplitParser {
             onRead: line => root.handleStreamLine(line)
+        }
+        stderr: SplitParser {
+            onRead: line => {
+                if (resumeProc.stderrBuffer.length < 1024)
+                    resumeProc.stderrBuffer += (resumeProc.stderrBuffer ? "\n" : "") + line;
+            }
         }
     }
 }

@@ -44,9 +44,10 @@ QtObject {
             return;
         }
 
-        // A new password-protected network has no password to try, so ask for it right
-        // away, and stay connected to the current network while the user types it.
-        if (Nmcli.needsNewPassword(network)) {
+        // Enterprise (802.1X) or password-protected networks with no saved profile
+        // need credentials up front; stay connected to the current network while
+        // the user fills them in.
+        if (Nmcli.needsNewPassword(network) || (Nmcli.isEnterpriseSecurity(network.security) && !Nmcli.hasSavedProfile(network.ssid))) {
             root.askForPassword(network, session, onPasswordNeeded);
             return;
         }

@@ -104,6 +104,7 @@ ColumnLayout {
             StateLayer {
                 onClicked: {
                     root.nState.selectedEthernetInterface = ethRow.modelData.iface;
+                    root.nState.selectedConnectionUuid = "";
                     root.nState.openSubPage(1);
                 }
             }

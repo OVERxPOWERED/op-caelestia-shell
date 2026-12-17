@@ -19,10 +19,12 @@ QtObject {
     property DesktopEntry selectedApp
     property int editingVpnIndex: -1
     property string selectedNetworkSsid
+    property string selectedConnectionUuid
     property string selectedEthernetInterface
     property bool networkDetailsFromSaved
     property string prefillNetworkSsid
     property bool prefillNetworkHidden: true
+    property string prefillNetworkSecurity: "wpa-psk"
 
     signal close
     signal focusSearch

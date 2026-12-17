@@ -24,6 +24,15 @@ Singleton {
     property list<string> savedConnectionSsids: []
     // Map of saved Wi-Fi SSID (lowercased) -> security type
     property var savedConnectionSecurity: ({})
+    // Map of saved Wi-Fi SSID (lowercased) -> { uuid, keyMgmt, timestamp }
+    property var savedWifiUuidBySsid: ({})
+    // All NetworkManager connection profiles: [{ name, uuid, type, device, active, timestamp }]
+    property var allConnections: []
+    readonly property var nmVpnConnections: allConnections.filter(c => c.type === "vpn" || c.type === "wireguard")
+    property bool networkingEnabled: true
+    property string connectivity: "full"
+    property string hostname: ""
+    readonly property string currentUser: Quickshell.env("USER") || ""
 
     // Time an access point may go unseen in passive scans before it is dropped from the list
     readonly property int apGraceMs: 15000
@@ -58,7 +67,7 @@ Singleton {
     readonly property string nmcliCommandWifi: "wifi"
     readonly property string nmcliCommandRadio: "radio"
     readonly property string deviceStatusFields: "DEVICE,TYPE,STATE,CONNECTION"
-    readonly property string connectionListFields: "NAME,TYPE"
+    readonly property string connectionListFields: "NAME,UUID,TYPE,DEVICE,ACTIVE,TIMESTAMP"
     readonly property string wirelessSsidField: "802-11-wireless.ssid"
     readonly property string networkListFields: "SSID,SIGNAL,SECURITY"
     readonly property string networkDetailFields: "ACTIVE,SIGNAL,FREQ,SSID,BSSID,SECURITY"
@@ -74,6 +83,73 @@ Singleton {
     readonly property string connectionParamHidden: "802-11-wireless.hidden"
 
     signal connectionFailed(string ssid)
+
+    function splitNmcliLine(line: string): var {
+        if (!line || line.length === 0)
+            return [];
+        const parts = [];
+        let current = "";
+        let escaped = false;
+        for (let i = 0; i < line.length; i++) {
+            const ch = line[i];
+            if (escaped) {
+                current += ch;
+                escaped = false;
+            } else if (ch === "\\") {
+                escaped = true;
+            } else if (ch === ":") {
+                parts.push(current);
+                current = "";
+            } else {
+                current += ch;
+            }
+        }
+        parts.push(current);
+        return parts;
+    }
+
+    function parseNmcliRoutes(raw: string): string {
+        if (!raw || raw === "--")
+            return "";
+        const trimmed = raw.trim();
+        if (!trimmed)
+            return "";
+        const routes = [];
+        const braceRe = /\{([^}]+)\}/g;
+        let match;
+        while ((match = braceRe.exec(trimmed)) !== null) {
+            const body = match[1];
+            const ipMatch = body.match(/ip\s*=\s*([^,\s]+)/);
+            const nhMatch = body.match(/nh\s*=\s*([^,\s]+)/);
+            const mtMatch = body.match(/mt\s*=\s*(\d+)/);
+            if (ipMatch) {
+                let entry = ipMatch[1];
+                if (nhMatch && nhMatch[1] !== "0.0.0.0" && nhMatch[1] !== "::")
+                    entry += ` ${nhMatch[1]}`;
+                if (mtMatch)
+                    entry += ` ${mtMatch[1]}`;
+                routes.push(entry);
+            }
+        }
+        if (routes.length > 0)
+            return routes.join(", ");
+        return trimmed.replace(/;\s*$/, "").split(/[;,]/).map(r => r.trim()).filter(r => r.length > 0).join(", ");
+    }
+
+    function resolveWifiUuid(ssid: string): string {
+        if (!ssid || ssid.length === 0)
+            return "";
+        const entry = root.savedWifiUuidBySsid[ssid.toLowerCase()];
+        return entry ? (entry.uuid || "") : "";
+    }
+
+    function connectionRefArgs(idOrUuid: string, isUuid: bool): list<string> {
+        return isUuid ? ["uuid", idOrUuid] : [idOrUuid];
+    }
+
+    function isEnterpriseSecurity(security: string): bool {
+        return /802\.1X|EAP/i.test(security || "");
+    }
 
     function detectPasswordRequired(error: string): bool {
         if (!error || error.length === 0) {
@@ -597,6 +673,8 @@ Singleton {
                 root.savedConnections = [];
                 root.savedConnectionSsids = [];
                 root.savedConnectionSecurity = {};
+                root.savedWifiUuidBySsid = {};
+                root.allConnections = [];
                 if (callback)
                     callback([]);
                 return;
@@ -609,25 +687,43 @@ Singleton {
     function parseConnectionList(output: string, callback: var): void {
         const lines = output.trim().split("\n").filter(line => line.length > 0);
         const connections = [];
+        const all = [];
         let hasWifi = false;
 
         for (const line of lines) {
-            const parts = line.split(":");
-            if (parts.length >= 2) {
-                connections.push(parts[0]);
+            const parts = splitNmcliLine(line);
+            if (parts.length >= 3) {
+                const name = parts[0] || "";
+                const uuid = parts[1] || "";
+                const type = parts[2] || "";
+                const device = parts[3] || "";
+                const active = parts[4] === "yes";
+                const timestamp = parseInt(parts[5] || "0", 10) || 0;
 
-                if (parts[1] === root.connectionTypeWireless)
+                connections.push(name);
+                all.push({
+                    name: name,
+                    uuid: uuid,
+                    type: type,
+                    device: device,
+                    active: active,
+                    timestamp: timestamp
+                });
+
+                if (type === root.connectionTypeWireless)
                     hasWifi = true;
             }
         }
 
         root.savedConnections = connections;
+        root.allConnections = all;
 
         if (hasWifi) {
             loadSavedWifiProfiles(callback);
         } else {
             root.savedConnectionSsids = [];
             root.savedConnectionSecurity = {};
+            root.savedWifiUuidBySsid = {};
             root.savedProfilesLoaded = true;
             if (callback)
                 callback(root.savedConnectionSsids);
@@ -644,23 +740,36 @@ Singleton {
                 const ssids = [];
                 const seen = new Set();
                 const security = {};
+                const bySsid = {};
 
                 for (const line of result.output.split("\n")) {
-                    const [, , keyMgmt, ...rest] = line.split("\t");
+                    if (!line)
+                        continue;
+                    const [uuid, tsStr, keyMgmt, ...rest] = line.split("\t");
                     const ssid = rest.join("\t");
                     if (!ssid)
                         continue;
 
+                    const ts = parseInt(tsStr || "0", 10) || 0;
                     const ssidLower = ssid.toLowerCase();
                     if (!seen.has(ssidLower)) {
                         seen.add(ssidLower);
                         ssids.push(ssid);
                     }
-                    security[ssidLower] = (keyMgmt ?? "").trim();
+                    const existing = bySsid[ssidLower];
+                    if (!existing || ts >= existing.timestamp) {
+                        bySsid[ssidLower] = {
+                            uuid: (uuid ?? "").trim(),
+                            keyMgmt: (keyMgmt ?? "").trim(),
+                            timestamp: ts
+                        };
+                        security[ssidLower] = (keyMgmt ?? "").trim();
+                    }
                 }
 
                 root.savedConnectionSsids = ssids;
                 root.savedConnectionSecurity = security;
+                root.savedWifiUuidBySsid = bySsid;
                 root.savedProfilesLoaded = true;
             }
 
@@ -800,10 +909,88 @@ Singleton {
         });
     }
 
-    // Toggles auto-connect for a saved connection. When turned OFF, also makes
-    // NetworkManager ask for the password on the next manual connect instead of
-    // silently reusing the stored one (psk-flags 2 = "not saved, always ask");
-    // turning it back ON restores psk-flags 0 so the next password is saved.
+    // Creates and activates a Wi-Fi profile with full security support:
+    // none (Open), wpa-psk (WPA/WPA2 Personal), sae (WPA3 Personal), or
+    // wpa-eap (WPA/WPA2/WPA3 Enterprise 802.1X).
+    function addWifiProfile(opts: var, callback: var): void {
+        const ssid = (opts?.ssid ?? "").trim();
+        if (ssid.length === 0) {
+            if (callback)
+                callback({
+                    success: false,
+                    output: "",
+                    error: "No SSID specified",
+                    exitCode: -1
+                });
+            return;
+        }
+
+        const security = opts.security || "wpa-psk";
+        const hidden = !!opts.hidden;
+        const conName = (opts.conName || ssid).trim();
+
+        checkAndDeleteConnection(conName, () => {
+            let cmd = [
+                root.nmcliCommandConnection, "add",
+                root.connectionParamType, root.deviceTypeWifi,
+                root.connectionParamConName, conName,
+                root.connectionParamIfname, opts.ifname || "*",
+                root.connectionParamSsid, ssid,
+                root.connectionParamHidden, hidden ? "yes" : "no"
+            ];
+
+            if (security === "wpa-psk" || security === "sae") {
+                cmd.push(root.securityKeyMgmt, security);
+                if (opts.password)
+                    cmd.push(root.securityPsk, opts.password);
+            } else if (security === "wpa-eap") {
+                const eapMethod = (opts.eapMethod || "peap").toLowerCase();
+                cmd.push(root.securityKeyMgmt, "wpa-eap");
+                cmd.push("802-1x.eap", eapMethod);
+                if (opts.identity)
+                    cmd.push("802-1x.identity", opts.identity);
+                if (opts.anonymousIdentity)
+                    cmd.push("802-1x.anonymous-identity", opts.anonymousIdentity);
+                if (eapMethod === "peap" || eapMethod === "ttls") {
+                    cmd.push("802-1x.phase2-auth", (opts.phase2Auth || "mschapv2").toLowerCase());
+                }
+                if (eapMethod === "tls") {
+                    if (opts.clientCert)
+                        cmd.push("802-1x.client-cert", opts.clientCert);
+                    if (opts.privateKey)
+                        cmd.push("802-1x.private-key", opts.privateKey);
+                    if (opts.privateKeyPassword)
+                        cmd.push("802-1x.private-key-password", opts.privateKeyPassword);
+                } else if (opts.password) {
+                    cmd.push("802-1x.password", opts.password);
+                }
+                if (opts.caCert) {
+                    cmd.push("802-1x.ca-cert", opts.caCert);
+                } else {
+                    cmd.push("802-1x.system-ca-certs", opts.systemCaCerts !== false ? "yes" : "no");
+                }
+                if (opts.domainSuffixMatch)
+                    cmd.push("802-1x.domain-suffix-match", opts.domainSuffixMatch);
+            }
+
+            executeCommand(cmd, result => {
+                if (result.success) {
+                    loadSavedConnections(() => {});
+                    activateConnection(conName, callback);
+                } else {
+                    const hasDuplicateWarning = result.error && (result.error.includes("another connection with the name") || result.error.includes("Reference the connection by its uuid"));
+                    if (hasDuplicateWarning) {
+                        loadSavedConnections(() => {});
+                        activateConnection(conName, callback);
+                    } else if (callback) {
+                        callback(result);
+                    }
+                }
+            });
+        });
+    }
+
+    // Toggles auto-connect for a saved connection without wiping its stored password.
     function setAutoconnect(connectionName: string, enabled: bool, callback: var): void {
         if (!connectionName || connectionName.length === 0) {
             if (callback)
@@ -816,25 +1003,9 @@ Singleton {
             return;
         }
 
-        let cmd = [root.nmcliCommandConnection, "modify", connectionName, "connection.autoconnect", enabled ? "yes" : "no"];
-
-        if (enabled) {
-            cmd.push("802-11-wireless-security.psk-flags", "0");
-        } else {
-            cmd.push("802-11-wireless-security.psk-flags", "2");
-            cmd.push("802-11-wireless-security.psk", "");
-        }
-
-        executeCommand(cmd, result => {
-            // For open networks the security fields don't exist; nmcli then
-            // errors. Retry with just the autoconnect change so it still works.
-            if (!result.success && result.error && (result.error.includes("802-11-wireless-security") || result.error.includes("is not a valid property") || result.error.includes("Error: invalid"))) {
-                executeCommand([root.nmcliCommandConnection, "modify", connectionName, "connection.autoconnect", enabled ? "yes" : "no"], retryResult => {
-                    if (callback)
-                        callback(retryResult);
-                });
-                return;
-            }
+        const uuid = resolveWifiUuid(connectionName);
+        const ref = uuid ? ["uuid", uuid] : [connectionName];
+        executeCommand([root.nmcliCommandConnection, "modify", ...ref, "connection.autoconnect", enabled ? "yes" : "no"], result => {
             if (callback)
                 callback(result);
         });
@@ -852,9 +1023,10 @@ Singleton {
             return;
         }
 
-        const connectionName = root.savedConnections.find(conn => conn && conn.toLowerCase() === ssid.toLowerCase()) || ssid;
+        const uuid = resolveWifiUuid(ssid);
+        const ref = uuid ? ["uuid", uuid] : [root.savedConnections.find(conn => conn && conn.toLowerCase() === ssid.toLowerCase()) || ssid];
 
-        executeCommand([root.nmcliCommandConnection, "delete", connectionName], result => {
+        executeCommand([root.nmcliCommandConnection, "delete", ...ref], result => {
             if (result.success) {
                 Qt.callLater(() => {
                     loadSavedConnections(() => {});
@@ -862,6 +1034,464 @@ Singleton {
             }
             if (callback)
                 callback(result);
+        });
+    }
+
+    function activateConnectionByUuid(uuid: string, callback: var): void {
+        if (!uuid) {
+            if (callback)
+                callback({ success: false, output: "", error: "No UUID specified", exitCode: -1 });
+            return;
+        }
+        executeCommand([root.nmcliCommandConnection, "up", "uuid", uuid], result => {
+            Qt.callLater(() => {
+                loadSavedConnections(() => {});
+                refreshOnConnectionChange();
+            }, 300);
+            if (callback)
+                callback(result);
+        });
+    }
+
+    function deactivateConnectionByUuid(uuid: string, callback: var): void {
+        if (!uuid) {
+            if (callback)
+                callback({ success: false, output: "", error: "No UUID specified", exitCode: -1 });
+            return;
+        }
+        executeCommand([root.nmcliCommandConnection, "down", "uuid", uuid], result => {
+            Qt.callLater(() => {
+                loadSavedConnections(() => {});
+                refreshOnConnectionChange();
+            }, 300);
+            if (callback)
+                callback(result);
+        });
+    }
+
+    function deleteConnectionByUuid(uuid: string, callback: var): void {
+        if (!uuid) {
+            if (callback)
+                callback({ success: false, output: "", error: "No UUID specified", exitCode: -1 });
+            return;
+        }
+        executeCommand([root.nmcliCommandConnection, "delete", "uuid", uuid], result => {
+            if (result.success) {
+                Qt.callLater(() => {
+                    loadSavedConnections(() => {});
+                    refreshOnConnectionChange();
+                }, 300);
+            }
+            if (callback)
+                callback(result);
+        });
+    }
+
+    function createEthernetProfile(name: string, ifaceName: string, callback: var): void {
+        const cleanName = (name || "").trim() || (ifaceName ? `Wired ${ifaceName}` : "Wired connection");
+        let cmd = [
+            root.nmcliCommandConnection, "add",
+            root.connectionParamType, root.deviceTypeEthernet,
+            root.connectionParamConName, cleanName
+        ];
+        if (ifaceName && ifaceName.length > 0)
+            cmd.push(root.connectionParamIfname, ifaceName);
+        executeCommand(cmd, result => {
+            loadSavedConnections(() => {
+                getEthernetInterfaces(() => {});
+                if (callback)
+                    callback(result);
+            });
+        });
+    }
+
+    function importVpnConnection(vpnType: string, filePath: string, callback: var): void {
+        const cleanPath = (filePath || "").trim().replace(/^file:\/\//, "");
+        if (!vpnType || !cleanPath) {
+            if (callback)
+                callback({ success: false, output: "", error: "Type and file path required", exitCode: -1 });
+            return;
+        }
+        executeCommand([root.nmcliCommandConnection, "import", "type", vpnType, "file", cleanPath], result => {
+            if (result.success)
+                loadSavedConnections(() => {});
+            if (callback)
+                callback(result);
+        });
+    }
+
+    function getNetworkingStatus(callback: var): void {
+        executeCommand(["networking"], result => {
+            if (result.success)
+                root.networkingEnabled = result.output.trim() === "enabled";
+            if (callback)
+                callback(root.networkingEnabled);
+        });
+    }
+
+    function enableNetworking(enabled: bool, callback: var): void {
+        executeCommand(["networking", enabled ? "on" : "off"], result => {
+            if (result.success) {
+                getNetworkingStatus(() => {});
+                getWifiStatus(() => {});
+                getConnectivity(() => {});
+            }
+            if (callback)
+                callback(result);
+        });
+    }
+
+    function getConnectivity(callback: var): void {
+        executeCommand(["networking", "connectivity"], result => {
+            if (result.success && result.output.trim().length > 0)
+                root.connectivity = result.output.trim();
+            if (callback)
+                callback(root.connectivity);
+        });
+    }
+
+    function getHostname(callback: var): void {
+        executeCommand(["general", "hostname"], result => {
+            if (result.success && result.output.trim().length > 0)
+                root.hostname = result.output.trim();
+            if (callback)
+                callback(root.hostname);
+        });
+    }
+
+    function setHostname(newHostname: string, callback: var): void {
+        const clean = (newHostname || "").trim();
+        if (!clean) {
+            if (callback)
+                callback({ success: false, output: "", error: "Hostname cannot be empty", exitCode: -1 });
+            return;
+        }
+        executeCommand(["general", "hostname", clean], result => {
+            if (result.success) {
+                root.hostname = clean;
+                if (callback)
+                    callback(result);
+                return;
+            }
+            // Fallback to hostnamectl (which triggers polkit auth if needed)
+            runCommand(["hostnamectl", "set-hostname", clean], null, hcResult => {
+                if (hcResult.success)
+                    root.hostname = clean;
+                if (callback)
+                    callback(hcResult);
+            });
+        });
+    }
+
+    function getWifiPassword(idOrUuid: string, isUuid: bool, callback: var): void {
+        if (!idOrUuid) {
+            if (callback)
+                callback({ success: false, password: "", error: "No connection specified" });
+            return;
+        }
+        const ref = connectionRefArgs(idOrUuid, isUuid);
+        executeCommand(["-s", "-g", "802-11-wireless-security.psk", root.nmcliCommandConnection, "show", ...ref], result => {
+            if (callback) {
+                callback({
+                    success: result.success,
+                    password: result.success ? result.output.replace(/\r?\n$/, "") : "",
+                    error: result.error
+                });
+            }
+        });
+    }
+
+    function updateWifiPassword(idOrUuid: string, isUuid: bool, password: string, keyMgmt: string, callback: var): void {
+        if (!idOrUuid) {
+            if (callback)
+                callback({ success: false, output: "", error: "No connection specified", exitCode: -1 });
+            return;
+        }
+        const ref = connectionRefArgs(idOrUuid, isUuid);
+        let cmd = [root.nmcliCommandConnection, "modify", ...ref, root.securityPsk, password, "802-11-wireless-security.psk-flags", "0"];
+        if (keyMgmt && keyMgmt.length > 0 && keyMgmt !== "none")
+            cmd.push(root.securityKeyMgmt, keyMgmt);
+        executeCommand(cmd, result => {
+            if (callback)
+                callback(result);
+        });
+    }
+
+    // Reads full profile settings (General, IPv4, IPv6, and Wi-Fi or Ethernet) in one call.
+    function getConnectionProfile(idOrUuid: string, isUuid: bool, isEthernet: bool, callback: var): void {
+        if (!idOrUuid) {
+            if (callback)
+                callback(null);
+            return;
+        }
+
+        const baseFields = [
+            "connection.id", "connection.uuid", "connection.type", "connection.interface-name",
+            "connection.autoconnect", "connection.autoconnect-priority", "connection.permissions", "connection.metered",
+            "ipv4.method", "ipv4.addresses", "ipv4.gateway", "ipv4.dns", "ipv4.dns-search",
+            "ipv4.ignore-auto-dns", "ipv4.routes", "ipv4.ignore-auto-routes", "ipv4.never-default", "ipv4.may-fail", "ipv4.route-metric",
+            "ipv6.method", "ipv6.addresses", "ipv6.gateway", "ipv6.dns", "ipv6.dns-search",
+            "ipv6.ignore-auto-dns", "ipv6.routes", "ipv6.ignore-auto-routes", "ipv6.never-default", "ipv6.may-fail", "ipv6.route-metric"
+        ];
+        const extraFields = isEthernet
+            ? [
+                "802-3-ethernet.cloned-mac-address", "802-3-ethernet.mtu",
+                "802-3-ethernet.auto-negotiate", "802-3-ethernet.speed", "802-3-ethernet.duplex", "802-3-ethernet.wake-on-lan"
+            ]
+            : [
+                "802-11-wireless.ssid", "802-11-wireless.mode", "802-11-wireless.band", "802-11-wireless.bssid",
+                "802-11-wireless.hidden", "802-11-wireless.cloned-mac-address", "802-11-wireless.mtu",
+                "802-11-wireless-security.key-mgmt"
+            ];
+
+        const ref = connectionRefArgs(idOrUuid, isUuid);
+        executeCommand(["-t", "-f", [...baseFields, ...extraFields].join(","), root.nmcliCommandConnection, "show", ...ref], result => {
+            if (!result.success) {
+                if (callback)
+                    callback(null);
+                return;
+            }
+
+            const cfg = {
+                id: "",
+                uuid: "",
+                type: "",
+                interfaceName: "",
+                autoconnect: true,
+                autoconnectPriority: 0,
+                allUsers: true,
+                metered: "unknown",
+                ipv4: {
+                    method: "auto",
+                    addresses: "",
+                    gateway: "",
+                    dns: "",
+                    dnsSearch: "",
+                    ignoreAutoDns: false,
+                    routes: "",
+                    ignoreAutoRoutes: false,
+                    neverDefault: false,
+                    mayFail: true,
+                    routeMetric: -1
+                },
+                ipv6: {
+                    method: "auto",
+                    addresses: "",
+                    gateway: "",
+                    dns: "",
+                    dnsSearch: "",
+                    ignoreAutoDns: false,
+                    routes: "",
+                    ignoreAutoRoutes: false,
+                    neverDefault: false,
+                    mayFail: true,
+                    routeMetric: -1
+                },
+                wifi: {
+                    ssid: "",
+                    mode: "infrastructure",
+                    band: "",
+                    bssid: "",
+                    hidden: false,
+                    clonedMac: "",
+                    mtu: "",
+                    keyMgmt: ""
+                },
+                ethernet: {
+                    clonedMac: "",
+                    mtu: "",
+                    autoNegotiate: false,
+                    speed: 0,
+                    duplex: "",
+                    wakeOnLan: "default"
+                }
+            };
+
+            const lines = result.output.trim().split("\n");
+            for (const line of lines) {
+                const idx = line.indexOf(":");
+                if (idx < 0)
+                    continue;
+                const key = line.slice(0, idx).trim();
+                const rawVal = line.slice(idx + 1).trim();
+                const value = rawVal.replace(/\\:/g, ":").replace(/\\\\/g, "\\");
+
+                switch (key) {
+                case "connection.id": cfg.id = value; break;
+                case "connection.uuid": cfg.uuid = value; break;
+                case "connection.type": cfg.type = value; break;
+                case "connection.interface-name": cfg.interfaceName = value === "--" ? "" : value; break;
+                case "connection.autoconnect": cfg.autoconnect = value !== "no"; break;
+                case "connection.autoconnect-priority": cfg.autoconnectPriority = parseInt(value, 10) || 0; break;
+                case "connection.permissions": cfg.allUsers = !value || value === "--"; break;
+                case "connection.metered": cfg.metered = (value && value !== "--") ? value : "unknown"; break;
+
+                case "ipv4.method": if (value && value !== "--") cfg.ipv4.method = value; break;
+                case "ipv4.addresses": if (value && value !== "--") cfg.ipv4.addresses = value.replace(/;\s*$/, "").split(/[;,]/).map(s => s.trim()).filter(Boolean).join(", "); break;
+                case "ipv4.gateway": if (value && value !== "--") cfg.ipv4.gateway = value; break;
+                case "ipv4.dns": if (value && value !== "--") cfg.ipv4.dns = value.replace(/;\s*$/, "").split(/[;,]/).map(s => s.trim()).filter(Boolean).join(", "); break;
+                case "ipv4.dns-search": if (value && value !== "--") cfg.ipv4.dnsSearch = value.replace(/;\s*$/, "").split(/[;,]/).map(s => s.trim()).filter(Boolean).join(", "); break;
+                case "ipv4.ignore-auto-dns": cfg.ipv4.ignoreAutoDns = value === "yes"; break;
+                case "ipv4.routes": cfg.ipv4.routes = parseNmcliRoutes(value); break;
+                case "ipv4.ignore-auto-routes": cfg.ipv4.ignoreAutoRoutes = value === "yes"; break;
+                case "ipv4.never-default": cfg.ipv4.neverDefault = value === "yes"; break;
+                case "ipv4.may-fail": cfg.ipv4.mayFail = value !== "no"; break;
+                case "ipv4.route-metric": cfg.ipv4.routeMetric = parseInt(value, 10); if (isNaN(cfg.ipv4.routeMetric)) cfg.ipv4.routeMetric = -1; break;
+
+                case "ipv6.method": if (value && value !== "--") cfg.ipv6.method = value; break;
+                case "ipv6.addresses": if (value && value !== "--") cfg.ipv6.addresses = value.replace(/;\s*$/, "").split(/[;,]/).map(s => s.trim()).filter(Boolean).join(", "); break;
+                case "ipv6.gateway": if (value && value !== "--") cfg.ipv6.gateway = value; break;
+                case "ipv6.dns": if (value && value !== "--") cfg.ipv6.dns = value.replace(/;\s*$/, "").split(/[;,]/).map(s => s.trim()).filter(Boolean).join(", "); break;
+                case "ipv6.dns-search": if (value && value !== "--") cfg.ipv6.dnsSearch = value.replace(/;\s*$/, "").split(/[;,]/).map(s => s.trim()).filter(Boolean).join(", "); break;
+                case "ipv6.ignore-auto-dns": cfg.ipv6.ignoreAutoDns = value === "yes"; break;
+                case "ipv6.routes": cfg.ipv6.routes = parseNmcliRoutes(value); break;
+                case "ipv6.ignore-auto-routes": cfg.ipv6.ignoreAutoRoutes = value === "yes"; break;
+                case "ipv6.never-default": cfg.ipv6.neverDefault = value === "yes"; break;
+                case "ipv6.may-fail": cfg.ipv6.mayFail = value !== "no"; break;
+                case "ipv6.route-metric": cfg.ipv6.routeMetric = parseInt(value, 10); if (isNaN(cfg.ipv6.routeMetric)) cfg.ipv6.routeMetric = -1; break;
+
+                case "802-11-wireless.ssid": cfg.wifi.ssid = value; break;
+                case "802-11-wireless.mode": if (value && value !== "--") cfg.wifi.mode = value; break;
+                case "802-11-wireless.band": cfg.wifi.band = (value && value !== "--") ? value : ""; break;
+                case "802-11-wireless.bssid": cfg.wifi.bssid = (value && value !== "--") ? value : ""; break;
+                case "802-11-wireless.hidden": cfg.wifi.hidden = value === "yes"; break;
+                case "802-11-wireless.cloned-mac-address": cfg.wifi.clonedMac = (value && value !== "--") ? value : ""; break;
+                case "802-11-wireless.mtu": cfg.wifi.mtu = (value && value !== "--" && value !== "auto" && value !== "0") ? value : ""; break;
+                case "802-11-wireless-security.key-mgmt": cfg.wifi.keyMgmt = (value && value !== "--") ? value : ""; break;
+
+                case "802-3-ethernet.cloned-mac-address": cfg.ethernet.clonedMac = (value && value !== "--") ? value : ""; break;
+                case "802-3-ethernet.mtu": cfg.ethernet.mtu = (value && value !== "--" && value !== "auto" && value !== "0") ? value : ""; break;
+                case "802-3-ethernet.auto-negotiate": cfg.ethernet.autoNegotiate = value === "yes"; break;
+                case "802-3-ethernet.speed": cfg.ethernet.speed = parseInt(value, 10) || 0; break;
+                case "802-3-ethernet.duplex": cfg.ethernet.duplex = (value && value !== "--") ? value : ""; break;
+                case "802-3-ethernet.wake-on-lan": cfg.ethernet.wakeOnLan = (value && value !== "--") ? value : "default"; break;
+                }
+            }
+
+            if (cfg.ipv4.method === "auto" && cfg.ipv4.ignoreAutoDns)
+                cfg.ipv4.method = "auto-dns";
+            if (cfg.ipv6.method === "auto" && cfg.ipv6.ignoreAutoDns)
+                cfg.ipv6.method = "auto-dns";
+
+            if (callback)
+                callback(cfg);
+        });
+    }
+
+    // Applies general, Wi-Fi, Ethernet, IPv4, and IPv6 settings in a single nmcli call.
+    function modifyConnectionProfile(idOrUuid: string, isUuid: bool, changes: var, reactivate: bool, callback: var): void {
+        if (!idOrUuid) {
+            if (callback)
+                callback({ success: false, output: "", error: "No connection specified", exitCode: -1 });
+            return;
+        }
+
+        const ref = connectionRefArgs(idOrUuid, isUuid);
+        let cmd = [root.nmcliCommandConnection, "modify", ...ref];
+
+        if (changes.id !== undefined)
+            cmd.push("connection.id", changes.id);
+        if (changes.autoconnect !== undefined)
+            cmd.push("connection.autoconnect", changes.autoconnect ? "yes" : "no");
+        if (changes.autoconnectPriority !== undefined)
+            cmd.push("connection.autoconnect-priority", String(changes.autoconnectPriority));
+        if (changes.allUsers !== undefined)
+            cmd.push("connection.permissions", changes.allUsers ? "" : (root.currentUser ? `user:${root.currentUser}` : ""));
+        if (changes.metered !== undefined)
+            cmd.push("connection.metered", changes.metered || "unknown");
+
+        if (changes.wifi) {
+            const w = changes.wifi;
+            if (w.hidden !== undefined)
+                cmd.push("802-11-wireless.hidden", w.hidden ? "yes" : "no");
+            if (w.band !== undefined)
+                cmd.push("802-11-wireless.band", w.band);
+            if (w.bssid !== undefined)
+                cmd.push("802-11-wireless.bssid", w.bssid);
+            if (w.clonedMac !== undefined)
+                cmd.push("802-11-wireless.cloned-mac-address", w.clonedMac);
+            if (w.mtu !== undefined)
+                cmd.push("802-11-wireless.mtu", w.mtu ? String(w.mtu) : "0");
+        }
+
+        if (changes.ethernet) {
+            const e = changes.ethernet;
+            if (e.clonedMac !== undefined)
+                cmd.push("802-3-ethernet.cloned-mac-address", e.clonedMac);
+            if (e.mtu !== undefined)
+                cmd.push("802-3-ethernet.mtu", e.mtu ? String(e.mtu) : "0");
+            if (e.linkMode !== undefined) {
+                if (e.linkMode === "manual") {
+                    cmd.push("802-3-ethernet.auto-negotiate", "no");
+                    cmd.push("802-3-ethernet.speed", String(e.speed || 1000));
+                    cmd.push("802-3-ethernet.duplex", e.duplex || "full");
+                } else if (e.linkMode === "auto-negotiate") {
+                    cmd.push("802-3-ethernet.auto-negotiate", "yes");
+                    cmd.push("802-3-ethernet.speed", "0");
+                    cmd.push("802-3-ethernet.duplex", "");
+                } else {
+                    cmd.push("802-3-ethernet.auto-negotiate", "no");
+                    cmd.push("802-3-ethernet.speed", "0");
+                    cmd.push("802-3-ethernet.duplex", "");
+                }
+            }
+            if (e.wakeOnLan !== undefined)
+                cmd.push("802-3-ethernet.wake-on-lan", e.wakeOnLan || "default");
+        }
+
+        const pushIp = (family, cfg) => {
+            if (!cfg)
+                return;
+            const dnsList = (cfg.dns ?? "").split(",").map(s => s.trim()).filter(Boolean).join(" ");
+            const dnsSearchList = (cfg.dnsSearch ?? "").split(",").map(s => s.trim()).filter(Boolean).join(" ");
+            const addrList = (cfg.addresses ?? "").split(",").map(s => s.trim()).filter(Boolean).join(", ");
+            const routeList = (cfg.routes ?? "").split(",").map(s => s.trim()).filter(Boolean).join(", ");
+            const isDisabled = cfg.method === "disabled" || cfg.method === "ignore";
+            const isManual = cfg.method === "manual";
+            const isAutoDns = cfg.method === "auto-dns";
+            const nmMethod = isAutoDns ? "auto" : (cfg.method || "auto");
+
+            cmd.push(`${family}.method`, nmMethod);
+            cmd.push(`${family}.addresses`, isManual ? addrList : "");
+            cmd.push(`${family}.gateway`, isManual ? (cfg.gateway ?? "") : "");
+            cmd.push(`${family}.dns`, (isManual || isAutoDns) ? dnsList : "");
+            cmd.push(`${family}.ignore-auto-dns`, (isManual || isAutoDns) ? "yes" : "no");
+            cmd.push(`${family}.dns-search`, isDisabled ? "" : dnsSearchList);
+            cmd.push(`${family}.routes`, isDisabled ? "" : routeList);
+            cmd.push(`${family}.ignore-auto-routes`, (!isDisabled && cfg.ignoreAutoRoutes) ? "yes" : "no");
+            cmd.push(`${family}.never-default`, (!isDisabled && cfg.neverDefault) ? "yes" : "no");
+            cmd.push(`${family}.may-fail`, (cfg.mayFail !== false) ? "yes" : "no");
+            if (cfg.routeMetric !== undefined)
+                cmd.push(`${family}.route-metric`, String(cfg.routeMetric));
+        };
+
+        pushIp("ipv4", changes.ipv4);
+        pushIp("ipv6", changes.ipv6);
+
+        executeCommand(cmd, result => {
+            if (!result.success) {
+                if (callback)
+                    callback(result);
+                return;
+            }
+            const isActiveConn = reactivate && root.allConnections.some(c => c.active && (isUuid ? c.uuid === idOrUuid : c.name === idOrUuid));
+            if (isActiveConn) {
+                executeCommand([root.nmcliCommandConnection, "up", ...ref], upResult => {
+                    Qt.callLater(() => {
+                        loadSavedConnections(() => {});
+                        refreshOnConnectionChange();
+                    });
+                    if (callback)
+                        callback(upResult);
+                });
+            } else {
+                Qt.callLater(() => {
+                    loadSavedConnections(() => {});
+                    refreshOnConnectionChange();
+                });
+                if (callback)
+                    callback(result);
+            }
         });
     }
 
@@ -1550,7 +2180,8 @@ Singleton {
                 return;
             }
             // If connection is active, reactivate so changes take effect immediately.
-            const isActive = root.ethernetDevices.some(d => d.connection === connectionName && d.connected);
+            const isActive = root.ethernetDevices.some(d => d.connection === connectionName && d.connected)
+                || (root.active !== null && root.active.ssid === connectionName);
             if (isActive) {
                 executeCommand([root.nmcliCommandConnection, "up", connectionName], upResult => {
                     Qt.callLater(() => {
@@ -1719,6 +2350,8 @@ Singleton {
             }
 
             getWirelessInterfaces(() => {});
+            getConnectivity(() => {});
+            getNetworkingStatus(() => {});
             getEthernetInterfaces(() => {
                 if (root.activeEthernet && root.activeEthernet.connected) {
                     Qt.callLater(() => {
@@ -1731,6 +2364,9 @@ Singleton {
 
     Component.onCompleted: {
         getWifiStatus(() => {});
+        getNetworkingStatus(() => {});
+        getConnectivity(() => {});
+        getHostname(() => {});
         getNetworks(() => {});
         loadSavedConnections(() => {});
         getEthernetInterfaces(() => {});

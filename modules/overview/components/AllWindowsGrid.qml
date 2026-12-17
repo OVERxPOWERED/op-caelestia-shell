@@ -52,7 +52,9 @@ Item {
                 spacing: Tokens.spacing.medium
 
                 Repeater {
-                    model: root.toplevels
+                    model: ScriptModel {
+                        values: root.toplevels
+                    }
 
                     StyledRect {
                         id: itemCard
@@ -60,6 +62,7 @@ Item {
                         required property HyprlandToplevel modelData
                         required property int index
 
+                        readonly property bool isClosing: !!itemCard.modelData?.address && !!OverviewState.closingAddresses[String(itemCard.modelData.address)]
                         readonly property var ipc: this.modelData?.lastIpcObject ?? ({})
                         readonly property bool isFocused: Hypr.activeToplevel?.address === this.modelData?.address
                         readonly property bool isKeyboardSelected: OverviewState.selectedWindowIndex === index
@@ -75,8 +78,10 @@ Item {
                         border.width: itemCard.isKeyboardSelected || itemCard.isFocused ? 2 : 0
                         border.color: Colours.palette.m3primary
                         antialiasing: true
+                        opacity: itemCard.isClosing ? 0.25 : 1.0
                         scale: hoverHandler.hovered || itemCard.isKeyboardSelected ? 1.02 : 1.0
 
+                        Behavior on opacity { Anim {} }
                         Behavior on scale { Anim {} }
                         Behavior on color { CAnim {} }
                         Behavior on border.color { CAnim {} }
@@ -131,12 +136,31 @@ Item {
                                 ScreencopyView {
                                     id: screencopy
 
+                                    property int retryCount: 0
+
                                     anchors.fill: parent
-                                    captureSource: itemCard.modelData?.wayland ?? null
-                                    live: true
+                                    captureSource: (root.visible && !itemCard.isClosing) ? (itemCard.modelData?.wayland ?? null) : null
+                                    live: root.visible && !itemCard.isClosing && (itemCard.isFocused || hoverHandler.hovered)
                                     constraintSize.width: root.cardWidth * 2
                                     constraintSize.height: root.cardHeight * 2
                                     visible: captureSource !== null && hasContent
+
+                                    onHasContentChanged: {
+                                        if (hasContent)
+                                            retryCount = 0;
+                                    }
+                                }
+
+                                Timer {
+                                    interval: 220
+                                    repeat: true
+                                    running: root.visible && !itemCard.isClosing && screencopy.captureSource !== null && !screencopy.hasContent && screencopy.retryCount < 5
+                                    onTriggered: {
+                                        if (itemCard.isClosing || !screencopy.captureSource)
+                                            return;
+                                        screencopy.retryCount++;
+                                        screencopy.captureFrame();
+                                    }
                                 }
 
                                 // Top Bar Header Overlay
@@ -220,14 +244,18 @@ Item {
                             anchors.fill: parent
                             radius: Tokens.rounding.large
                             onClicked: {
-                                OverviewState.focusWindow(itemCard.modelData, () => root.closeRequested());
+                                if (!itemCard.isClosing && itemCard.modelData)
+                                    OverviewState.focusWindow(itemCard.modelData, () => root.closeRequested());
                             }
                         }
 
                         MouseArea {
                             anchors.fill: parent
                             acceptedButtons: Qt.MiddleButton
-                            onClicked: OverviewState.closeWindow(itemCard.modelData)
+                            onClicked: {
+                                if (!itemCard.isClosing && itemCard.modelData)
+                                    OverviewState.closeWindow(itemCard.modelData);
+                            }
                         }
 
                         // Above StateLayer so close clicks aren't intercepted by focus-window handler
@@ -244,7 +272,11 @@ Item {
                             padding: 2
                             implicitWidth: 18
                             implicitHeight: 18
-                            onClicked: OverviewState.closeWindow(itemCard.modelData)
+                            visible: !itemCard.isClosing
+                            onClicked: {
+                                if (!itemCard.isClosing && itemCard.modelData)
+                                    OverviewState.closeWindow(itemCard.modelData);
+                            }
                         }
 
                         HoverHandler {

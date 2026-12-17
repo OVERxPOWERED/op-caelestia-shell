@@ -228,14 +228,20 @@ Item {
                 Behavior on opacity { Anim {} }
             }
 
-            AllWindowsGrid {
+            Loader {
+                id: allWindowsLoader
+
                 anchors.fill: parent
-                monitor: root.monitor
+                active: root.showingAllWindows
                 visible: root.showingAllWindows
                 opacity: visible ? 1.0 : 0.0
-                onCloseRequested: root.closeRequested()
 
                 Behavior on opacity { Anim {} }
+
+                sourceComponent: AllWindowsGrid {
+                    monitor: root.monitor
+                    onCloseRequested: root.closeRequested()
+                }
             }
         }
 

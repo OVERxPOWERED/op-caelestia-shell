@@ -56,9 +56,12 @@ Item {
     signal windowActivated
 
     onIsDropTargetChanged: {
+        const wsId = modelData?.id;
+        if (wsId === undefined || wsId === null)
+            return;
         if (isDropTarget) {
-            OverviewState.dropTargetWsId = modelData.id;
-        } else if (OverviewState.dropTargetWsId === modelData.id) {
+            OverviewState.dropTargetWsId = wsId;
+        } else if (OverviewState.dropTargetWsId === wsId) {
             OverviewState.dropTargetWsId = -1;
         }
     }
@@ -212,7 +215,9 @@ Item {
             z: 2
 
             Repeater {
-                model: root.toplevels
+                model: ScriptModel {
+                    values: root.toplevels
+                }
 
                 MiniWindow {
                     monitor: root.monitor

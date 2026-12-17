@@ -152,7 +152,9 @@ Item {
             height: flickable.height
 
             Repeater {
-                model: root.workspaces
+                model: ScriptModel {
+                    values: root.workspaces
+                }
 
                 WorkspaceCard {
                     id: cardItem

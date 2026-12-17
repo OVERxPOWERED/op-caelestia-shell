@@ -305,7 +305,9 @@ Item {
             height: flickable.contentHeight
 
             Repeater {
-                model: root.workspaces
+                model: ScriptModel {
+                    values: root.workspaces
+                }
 
                 Item {
                     id: wsItem
@@ -331,9 +333,12 @@ Item {
                     }
 
                     onIsDropTargetChanged: {
+                        const wsId = modelData?.id;
+                        if (wsId === undefined || wsId === null)
+                            return;
                         if (isDropTarget) {
-                            OverviewState.dropTargetWsId = modelData.id;
-                        } else if (OverviewState.dropTargetWsId === modelData.id) {
+                            OverviewState.dropTargetWsId = wsId;
+                        } else if (OverviewState.dropTargetWsId === wsId) {
                             OverviewState.dropTargetWsId = -1;
                         }
                     }
@@ -510,7 +515,9 @@ Item {
                                 z: 2
 
                                 Repeater {
-                                    model: wsItem.toplevels
+                                    model: ScriptModel {
+                                        values: wsItem.toplevels
+                                    }
 
                                     MiniWindow {
                                         monitor: root.monitor
@@ -730,7 +737,8 @@ Item {
                                     didDragExpand = false;
                                     return;
                                 }
-                                OverviewState.focusWorkspace(wsItem.modelData.id, () => root.closeRequested());
+                                if (wsItem.modelData)
+                                    OverviewState.focusWorkspace(wsItem.modelData.id, () => root.closeRequested());
                             }
                         }
                     }

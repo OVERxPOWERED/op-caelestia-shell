@@ -52,7 +52,9 @@ Item {
         spacing: Tokens.spacing.extraSmall
 
         Repeater {
-            model: root.specialWorkspaces
+            model: ScriptModel {
+                values: root.specialWorkspaces
+            }
 
             StyledRect {
                 id: spChip

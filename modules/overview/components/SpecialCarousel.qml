@@ -51,7 +51,9 @@ Item {
                 spacing: root.cardSpacing
 
                 Repeater {
-                    model: root.specialWorkspaces
+                    model: ScriptModel {
+                        values: root.specialWorkspaces
+                    }
 
                     WorkspaceCard {
                         baseWidth: root.cardWidth

@@ -522,15 +522,104 @@ Singleton {
         if (callback) callback();
     }
 
+    // Addresses currently being closed so every ScreencopyView detaches its
+    // captureSource and stops live capture BEFORE Hyprland destroys the
+    // zwlr_foreign_toplevel_handle_v1 (prevents live-capture / Wayland race crashes).
+    property var closingAddresses: ({})
+    property var _pendingCloseQueue: []
+
+    function isWindowClosing(addr: var): bool {
+        if (!addr)
+            return false;
+        return !!closingAddresses[String(addr)];
+    }
+
+    function _dispatchCloseAddress(addr: string): void {
+        if (!addr)
+            return;
+        Hypr.dispatch(Hypr.usingLua
+            ? `hl.dsp.window.close({ window = "address:0x${addr}" })`
+            : `closewindow address:0x${addr}`);
+    }
+
+    Timer {
+        id: closeDispatchTimer
+
+        interval: 25
+        repeat: true
+        onTriggered: {
+            const now = Date.now();
+            const remaining = [];
+            for (const entry of root._pendingCloseQueue) {
+                if (now >= entry.readyAt)
+                    root._dispatchCloseAddress(entry.addr);
+                else
+                    remaining.push(entry);
+            }
+            root._pendingCloseQueue = remaining;
+            if (remaining.length === 0)
+                stop();
+        }
+    }
+
+    Timer {
+        id: closeCleanupTimer
+
+        interval: 300
+        repeat: true
+        onTriggered: {
+            const keys = Object.keys(root.closingAddresses);
+            if (keys.length === 0) {
+                stop();
+                return;
+            }
+            const now = Date.now();
+            const pendingSet = new Set(root._pendingCloseQueue.map(e => e.addr));
+            const liveSet = new Set(Hypr.toplevels.values.filter(t => t && t.address).map(t => String(t.address)));
+            const next = {};
+            let changed = false;
+            for (const k of keys) {
+                const ts = root.closingAddresses[k];
+                const keep = pendingSet.has(k) || (liveSet.has(k) && (now - ts < 1500));
+                if (keep)
+                    next[k] = ts;
+                else
+                    changed = true;
+            }
+            if (changed)
+                root.closingAddresses = next;
+            if (Object.keys(next).length === 0)
+                stop();
+        }
+    }
+
     // Close a specific window
     function closeWindow(toplevel: HyprlandToplevel): void {
-        if (!toplevel) return;
+        if (!toplevel)
+            return;
         const addr = toplevel.address;
-        if (addr) {
-            Hypr.dispatch(Hypr.usingLua
-                ? `hl.dsp.window.close({ window = "address:0x${addr}" })`
-                : `closewindow address:0x${addr}`);
-        }
+        if (!addr)
+            return;
+        const key = String(addr);
+        if (closingAddresses[key])
+            return;
+
+        if (draggingWindow === toplevel)
+            cancelDrag();
+
+        const now = Date.now();
+        const next = Object.assign({}, closingAddresses);
+        next[key] = now;
+        closingAddresses = next;
+
+        // Wait ~50ms (~3 frames) so ScreencopyView drops its capture context
+        // and the render thread releases its QSG node before Hyprland destroys
+        // the toplevel handle.
+        _pendingCloseQueue = [..._pendingCloseQueue, { addr: key, readyAt: now + 50 }];
+        if (!closeDispatchTimer.running)
+            closeDispatchTimer.start();
+        if (!closeCleanupTimer.running)
+            closeCleanupTimer.start();
     }
 
     Timer {

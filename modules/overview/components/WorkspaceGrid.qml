@@ -191,7 +191,9 @@ Item {
             spacing: root.cardSpacing
 
             Repeater {
-                model: root.workspaces
+                model: ScriptModel {
+                    values: root.workspaces
+                }
 
                 WorkspaceCard {
                     id: card

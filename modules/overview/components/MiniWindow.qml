@@ -23,6 +23,7 @@ Item {
     property bool isFocusedWorkspace: false
     property bool isAnimating: false
 
+    readonly property bool isClosing: !!root.modelData?.address && !!OverviewState.closingAddresses[String(root.modelData.address)]
     readonly property var ipc: modelData?.lastIpcObject ?? ({})
     readonly property list<int> at: ipc.at ?? [0, 0]
     readonly property list<int> size: ipc.size ?? [100, 100]
@@ -97,7 +98,7 @@ Item {
             ? Colours.palette.m3primary
             : Colours.palette.m3outlineVariant
 
-        opacity: (OverviewState.draggingWindow === root.modelData) ? 0.35 : 1.0
+        opacity: root.isClosing ? 0.25 : ((OverviewState.draggingWindow === root.modelData) ? 0.35 : 1.0)
 
         Behavior on border.color { CAnim {} }
         Behavior on opacity { Anim {} }
@@ -147,9 +148,9 @@ Item {
                 property int retryCount: 0
 
                 anchors.fill: parent
-                captureSource: root.modelData?.wayland ?? null
+                captureSource: (root.visible && !root.isClosing) ? (root.modelData?.wayland ?? null) : null
                 // Pause 60Hz capture during zoom transitions; keep focused/hovered live when settled
-                live: !root.isAnimating && (root.isFocusedWorkspace || hoverHandler.hovered)
+                live: root.visible && !root.isClosing && !root.isAnimating && (root.isFocusedWorkspace || hoverHandler.hovered)
                 constraintSize.width: Math.max(1, Math.round(root.targetW * 2))
                 constraintSize.height: Math.max(1, Math.round(root.targetH * 2))
                 visible: captureSource !== null && hasContent
@@ -165,8 +166,10 @@ Item {
 
                 interval: 220
                 repeat: true
-                running: root.visible && screencopy.captureSource !== null && !screencopy.hasContent && screencopy.retryCount < 5
+                running: root.visible && !root.isClosing && screencopy.captureSource !== null && !screencopy.hasContent && screencopy.retryCount < 5
                 onTriggered: {
+                    if (root.isClosing || !screencopy.captureSource)
+                        return;
                     screencopy.retryCount++;
                     screencopy.captureFrame();
                 }
@@ -281,6 +284,8 @@ Item {
             }
 
             onClicked: mouse => {
+                if (root.isClosing || !root.modelData)
+                    return;
                 if (mouse.button === Qt.LeftButton) {
                     OverviewState.focusWindow(root.modelData, () => root.windowActivated());
                 } else if (mouse.button === Qt.MiddleButton) {
@@ -304,9 +309,10 @@ Item {
             font: Tokens.font.icon.small
             icon: "close"
             type: IconButton.Tonal
-            visible: hoverHandler.hovered && root.width > 48 && root.height > 24 && !root.isAnimating
+            visible: hoverHandler.hovered && !root.isClosing && root.width > 48 && root.height > 24 && !root.isAnimating
             onClicked: {
-                OverviewState.closeWindow(root.modelData);
+                if (!root.isClosing && root.modelData)
+                    OverviewState.closeWindow(root.modelData);
             }
         }
 

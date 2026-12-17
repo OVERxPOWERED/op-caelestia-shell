@@ -174,6 +174,7 @@ QtObject {
         { kind: "row", page: 5, sub: 7, label: Tr.tr("Uplink"), subtext: "", section: Tr.tr("Live status"), subTitle: Tr.tr("Hotspot"), kw: [] },
         { kind: "row", page: 5, sub: 7, label: Tr.tr("Gateway"), subtext: "", section: Tr.tr("Live status"), subTitle: Tr.tr("Hotspot"), kw: [] },
         { kind: "row", page: 5, sub: 7, label: Tr.tr("Copy SSID & password"), subtext: "", section: Tr.tr("Live status"), subTitle: Tr.tr("Hotspot"), kw: [] },
+        { kind: "row", page: 5, sub: 7, label: Tr.tr("Share QR code"), subtext: "", section: Tr.tr("Live status"), subTitle: Tr.tr("Hotspot"), kw: [] },
         { kind: "page", page: 6, sub: 0, label: Tr.tr("Connected devices"), subtext: Tr.tr("Bluetooth, pairing"), section: "", subTitle: "", kw: [] },
         { kind: "row", page: 6, sub: 0, label: Tr.tr("Bluetooth"), subtext: "", section: "", subTitle: Tr.tr("Connected devices"), kw: [] },
         { kind: "row", page: 6, sub: 0, label: Tr.tr("Pair new device"), subtext: "", section: "", subTitle: Tr.tr("Connected devices"), kw: [] },

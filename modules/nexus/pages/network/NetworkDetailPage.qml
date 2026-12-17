@@ -46,11 +46,12 @@ PageBase {
     property string customMac: ""
     property string wifiMtu: ""
 
-    // Password management state
+    // Password & QR sharing state
     property bool passwordLoaded: false
     property bool passwordRevealed: false
     property bool loadingPassword: false
     property bool savingPassword: false
+    property bool showQr: false
     property string storedPassword: ""
 
     // Snapshots for change tracking
@@ -67,6 +68,7 @@ PageBase {
     property string origWifiMtu: ""
 
     readonly property bool supportsPsk: root.keyMgmt === "wpa-psk" || root.keyMgmt === "sae"
+    readonly property bool canShareQr: root.profileLoaded && (root.supportsPsk || root.keyMgmt === "" || root.keyMgmt === "none" || root.keyMgmt === "owe")
     readonly property string effectiveClonedMac: root.macPreset === "custom" ? root.customMac.trim() : root.macPreset
     readonly property string origEffectiveClonedMac: root.origMacPreset === "custom" ? root.origCustomMac.trim() : root.origMacPreset
 
@@ -187,6 +189,28 @@ PageBase {
                 Toaster.toast(Tr.tr("Could not read password"), res?.error || Tr.tr("Permission denied"), "lock", Toast.Error);
             }
         });
+    }
+
+    function toggleQr(): void {
+        if (root.showQr) {
+            root.showQr = false;
+            return;
+        }
+        root.showQr = true;
+        if (root.supportsPsk && !root.passwordLoaded && !root.loadingPassword) {
+            root.loadingPassword = true;
+            Nmcli.getWifiPassword(root.connRef, root.useUuid, res => {
+                root.loadingPassword = false;
+                if (res && res.success) {
+                    root.storedPassword = res.password || "";
+                    passwordEditField.text = root.storedPassword;
+                    root.passwordLoaded = true;
+                } else {
+                    root.showQr = false;
+                    Toaster.toast(Tr.tr("Could not read password"), res?.error || Tr.tr("Permission denied"), "lock", Toast.Error);
+                }
+            });
+        }
     }
 
     function applyPasswordUpdate(): void {
@@ -326,9 +350,9 @@ PageBase {
 
         // ---- Action buttons --------------------------------------------------
         ButtonRow {
-            Layout.bottomMargin: Tokens.spacing.large - parent.spacing
+            Layout.bottomMargin: root.showQr ? Tokens.spacing.medium : (Tokens.spacing.large - parent.spacing)
             Layout.alignment: Qt.AlignHCenter
-            Layout.minimumWidth: Math.round(root.cappedWidth * 0.7)
+            Layout.minimumWidth: Math.round(root.cappedWidth * (root.canShareQr ? 0.9 : 0.7))
             spacing: Tokens.spacing.small
 
             ButtonBase {
@@ -368,6 +392,42 @@ PageBase {
                         Layout.alignment: Qt.AlignHCenter
                         text: Tr.tr("Forget")
                         color: forgetBtn.onColour
+                    }
+                }
+            }
+
+            ButtonBase {
+                id: shareQrBtn
+
+                visible: root.canShareQr
+                fillWidth: true
+                shapeMorph: true
+                isRound: true
+                inactiveColour: root.showQr ? Colours.palette.m3tertiaryContainer : Colours.palette.m3secondaryContainer
+                inactiveOnColour: root.showQr ? Colours.palette.m3onTertiaryContainer : Colours.palette.m3onSecondaryContainer
+
+                implicitWidth: shareQrLayout.implicitWidth + Tokens.padding.extraLarge * 2
+                implicitHeight: shareQrLayout.implicitHeight + Tokens.padding.medium * 2
+
+                onClicked: root.toggleQr()
+
+                ColumnLayout {
+                    id: shareQrLayout
+
+                    anchors.centerIn: parent
+                    spacing: 0
+
+                    MaterialIcon {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: "qr_code_2"
+                        color: shareQrBtn.onColour
+                        fontStyle: Tokens.font.icon.medium
+                    }
+
+                    StyledText {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: root.showQr ? Tr.tr("Hide QR") : Tr.tr("Share QR")
+                        color: shareQrBtn.onColour
                     }
                 }
             }
@@ -426,6 +486,18 @@ PageBase {
                     }
                 }
             }
+        }
+
+        // ---- Wi-Fi QR Code sharing card --------------------------------------
+        WifiQrCard {
+            Layout.bottomMargin: Tokens.spacing.medium
+            visible: root.showQr
+            active: root.showQr
+            ssid: root.ssid
+            password: root.storedPassword
+            securityType: root.supportsPsk ? "WPA" : "nopass"
+            hidden: root.wifiHidden
+            loading: root.supportsPsk && (!root.passwordLoaded || root.loadingPassword)
         }
 
         // ---- Connection info (only shows when active) ------------------------

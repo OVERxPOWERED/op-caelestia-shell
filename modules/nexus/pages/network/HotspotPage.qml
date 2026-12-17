@@ -18,6 +18,7 @@ PageBase {
     id: root
 
     property bool showPassword: false
+    property bool showQr: false
     property bool formSynced: false
     property string draftSsid: Hotspot.ssid
     property string draftPassword: Hotspot.password
@@ -495,11 +496,30 @@ PageBase {
 
         RowButton {
             visible: Hotspot.active
-            last: true
             icon: "content_copy"
             text: Tr.tr("Copy SSID & password")
             subtext: Hotspot.open ? Hotspot.ssid : Tr.tr("Copy hotspot credentials to clipboard")
             onClicked: Hotspot.copyCredentials()
+        }
+
+        RowButton {
+            visible: Hotspot.active
+            last: !root.showQr
+            icon: "qr_code_2"
+            text: Tr.tr("Share QR code")
+            subtext: root.showQr ? Tr.tr("Hide hotspot QR code") : Tr.tr("Scan on a phone or tablet to join this hotspot")
+            trailingIcon: root.showQr ? "expand_less" : "expand_more"
+            onClicked: root.showQr = !root.showQr
+        }
+
+        WifiQrCard {
+            Layout.topMargin: Tokens.spacing.small
+            visible: Hotspot.active && root.showQr
+            active: Hotspot.active && root.showQr
+            ssid: Hotspot.activeSsid || Hotspot.ssid
+            password: Hotspot.password
+            securityType: Hotspot.open ? "nopass" : "WPA"
+            hidden: false
         }
 
         // ---- Connected devices -----------------------------------------------

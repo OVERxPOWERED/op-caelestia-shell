@@ -19,7 +19,7 @@ Item {
 
     readonly property alias holes: holeTexture
     readonly property bool cutting: picker.visible || actions.visible || history.visible || keys.visible || attach.visible
-    readonly property int pad: 7
+    readonly property real pad: Tokens.padding.extraSmall
     readonly property bool imageMode: view.pickerMode === "image"
 
     readonly property var models: {
@@ -121,11 +121,10 @@ Item {
             label: "X"
         }
 
-        Rectangle {
-            x: sources.x + sources.width + root.pad
-            width: 1
-            height: parent.height
-            color: Qt.alpha(Colours.palette.m3onSurface, 0.12)
+        StyledRect {
+            anchors.fill: modelColumn
+            radius: Tokens.rounding.medium
+            color: Colours.tPalette.m3surfaceContainerHigh
         }
 
         ColumnLayout {
@@ -133,8 +132,8 @@ Item {
 
             x: root.pad
             y: root.pad
-            width: Math.round((picker.width - root.pad * 4) * 0.38)
-            spacing: 1
+            width: Math.round((picker.width - root.pad * 3) * 0.4)
+            spacing: 0
 
             Repeater {
                 model: AiChat.providerPresets
@@ -143,8 +142,10 @@ Item {
                     id: source
 
                     required property var modelData
+                    required property int index
                     readonly property bool local: modelData.id === "ollama"
 
+                    first: index === 0
                     icon: modelData.icon
                     label: modelData.label.replace(" NIM", "").replace(" (Local)", "").replace("Google ", "")
                     detail: modelData.isLive ? (local ? Tr.tr("Local") : "") : (local ? Tr.tr("Off") : Tr.tr("Add key"))
@@ -164,6 +165,7 @@ Item {
             Separator {}
 
             AiMenuRow {
+                last: true
                 icon: "image"
                 label: Tr.tr("Images")
                 selected: root.imageMode
@@ -175,11 +177,13 @@ Item {
         }
 
         ColumnLayout {
+            id: modelColumn
+
             anchors.left: sources.right
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.bottom: parent.bottom
-            anchors.leftMargin: root.pad * 2 + 1
+            anchors.leftMargin: root.pad
             anchors.rightMargin: root.pad
             anchors.topMargin: root.pad
             anchors.bottomMargin: root.pad
@@ -191,12 +195,13 @@ Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
-                spacing: 1
+                spacing: 0
                 boundsBehavior: Flickable.StopAtBounds
                 model: root.matches
 
                 delegate: AiMenuRow {
                     required property string modelData
+                    required property int index
                     readonly property var preset: root.imageMode ? AiChat.imageGenPresets.find(p => p.id === modelData) : null
                     readonly property bool current: modelData === (root.imageMode ? AiChat.imageGenModel : AiChat.model)
 
@@ -205,14 +210,8 @@ Item {
                     elideMode: Text.ElideMiddle
                     selected: current
                     detail: current ? "" : modelData.includes("/") && !preset ? modelData.replace("@cf/", "").split("/")[0] : ""
+                    first: index === 0
                     onClicked: root.pickModel(modelData)
-
-                    MaterialIcon {
-                        visible: parent.parent.parent.current // qmllint disable missing-property
-                        text: "check"
-                        fontStyle: Tokens.font.icon.medium
-                        color: Colours.palette.m3primary
-                    }
                 }
 
                 StyledText {
@@ -229,15 +228,15 @@ Item {
 
             RowLayout {
                 Layout.fillWidth: true
+                Layout.margins: root.pad
                 spacing: root.pad
 
                 InlinePillInput {
                     id: modelField
 
                     Layout.fillWidth: true
-                    color: Qt.alpha(Colours.palette.m3shadow, 0.28)
-                    radius: 11
-                    border.width: 0
+                    radius: Tokens.rounding.full
+                    color: Colours.tPalette.m3surfaceContainer
                     placeholderText: Tr.tr("Search or enter a model ID")
                     onAccepted: root.pickModel(root.matches[0] ?? text.trim())
                 }
@@ -274,9 +273,10 @@ Item {
             x: root.pad
             y: root.pad
             width: actions.width - root.pad * 2
-            spacing: 1
+            spacing: 0
 
             AiMenuRow {
+                first: true
                 icon: "edit_square"
                 label: Tr.tr("New chat")
                 onClicked: {
@@ -312,6 +312,7 @@ Item {
             Separator {}
 
             AiMenuRow {
+                last: true
                 icon: "delete_sweep"
                 label: Tr.tr("Clear this chat")
                 danger: true
@@ -364,7 +365,7 @@ Item {
             anchors.bottom: historyFoot.top
             anchors.margins: root.pad
             clip: true
-            spacing: 1
+            spacing: 0
             boundsBehavior: Flickable.StopAtBounds
             model: AiChat.chats
 
@@ -385,8 +386,7 @@ Item {
                 MaterialIcon {
                     visible: chatRow.hovered || bin.containsMouse
                     text: "delete"
-                    fontStyle: Tokens.font.icon.medium
-                    color: bin.containsMouse ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
+                    color: bin.containsMouse ? Colours.palette.m3error : chatRow.quietInk
 
                     MouseArea {
                         id: bin
@@ -409,7 +409,7 @@ Item {
             anchors.bottom: parent.bottom
             anchors.margins: root.pad
             visible: AiChat.chats.length > 0
-            spacing: 1
+            spacing: 0
 
             AiMenuRow {
                 visible: history.confirming
@@ -418,6 +418,7 @@ Item {
             }
 
             AiMenuRow {
+                last: true
                 icon: "delete"
                 label: history.confirming ? Tr.tr("Delete all %1 chats").arg(AiChat.chats.length) : Tr.tr("Delete all…")
                 danger: true
@@ -439,7 +440,7 @@ Item {
         x: root.width - width
         y: root.topY
         width: Math.min(root.width, probe.implicitHeight * 14.5)
-        height: Math.min(root.height - y, keysHead.implicitHeight + keyCol.implicitHeight + root.pad * 3)
+        height: Math.min(root.height - y, keysHead.implicitHeight + keyCol.implicitHeight + root.pad * 3 + Tokens.padding.small)
 
         PopHeader {
             id: keysHead
@@ -462,7 +463,7 @@ Item {
                 id: keyCol
 
                 width: parent.width
-                spacing: root.pad
+                spacing: Tokens.spacing.small
 
                 KeyRow {
                     label: "NVIDIA"
@@ -514,9 +515,10 @@ Item {
             x: root.pad
             y: root.pad
             width: attach.width - root.pad * 2
-            spacing: 1
+            spacing: 0
 
             AiMenuRow {
+                first: true
                 icon: "upload_file"
                 label: Tr.tr("File, PDF or image")
                 onClicked: root.launcher.pickAttachment()
@@ -543,6 +545,7 @@ Item {
             }
 
             AiMenuRow {
+                last: true
                 icon: "crop"
                 label: Tr.tr("Part of the screen")
                 onClicked: {
@@ -554,6 +557,8 @@ Item {
     }
 
     component Hole: Rectangle {
+        id: hole
+
         required property Item card
 
         x: card.x
@@ -561,19 +566,23 @@ Item {
         width: card.width
         height: card.height
         radius: card.radius
-        scale: card.scale
-        transformOrigin: card.transformOrigin
+        opacity: card.opacity
+        transform: Scale {
+            yScale: hole.card.unfold
+            origin.y: hole.card.up ? hole.height : 0
+        }
         visible: card.visible
         antialiasing: true
     }
 
     component Separator: Rectangle {
         Layout.fillWidth: true
-        Layout.margins: 5
+        Layout.topMargin: root.pad
+        Layout.bottomMargin: root.pad
         Layout.leftMargin: Tokens.padding.medium
         Layout.rightMargin: Tokens.padding.medium
         implicitHeight: 1
-        color: Qt.alpha(Colours.palette.m3onSurface, 0.12)
+        color: Colours.palette.m3outlineVariant
     }
 
     component PopHeader: AiMenuRow {
@@ -586,6 +595,7 @@ Item {
         anchors.right: parent?.right
         anchors.top: parent?.top
         anchors.margins: root.pad
+        first: true
         icon: "chevron_left"
         label: title
         onClicked: root.swap(from, "showMenuDrawer")
@@ -614,7 +624,6 @@ Item {
             Layout.preferredWidth: probe.implicitHeight * 3.6
             Layout.leftMargin: Tokens.padding.medium
             text: keyRow.label
-            font: Tokens.font.body.small
             color: Colours.palette.m3onSurface
             elide: Text.ElideRight
         }
@@ -623,9 +632,8 @@ Item {
             id: input
 
             Layout.fillWidth: true
-            color: Qt.alpha(Colours.palette.m3shadow, 0.28)
-            radius: 11
-            border.width: 0
+            radius: Tokens.rounding.full
+            color: Colours.tPalette.m3surfaceContainerHigh
             echoMode: keyRow.secret ? TextInput.Password : TextInput.Normal
             placeholderText: keyRow.saved ? Tr.tr("Saved (%1)").arg(keyRow.status?.hint ?? "") : keyRow.placeholder
             onAccepted: {
@@ -634,12 +642,12 @@ Item {
             }
         }
 
-        AiMenuRow {
-            Layout.fillWidth: false
-            Layout.preferredWidth: probe.implicitHeight * 2.3
-            label: keyRow.saved && !keyRow.typed ? Tr.tr("Remove") : Tr.tr("Save")
-            danger: keyRow.saved && !keyRow.typed
-            available: keyRow.saved || keyRow.typed
+        TextButton {
+            Layout.preferredWidth: probe.implicitHeight * 2.4
+            Layout.rightMargin: Tokens.padding.small
+            type: keyRow.typed ? TextButton.Filled : TextButton.Tonal
+            text: keyRow.saved && !keyRow.typed ? Tr.tr("Remove") : Tr.tr("Save")
+            disabled: !keyRow.saved && !keyRow.typed
             onClicked: keyRow.commit()
         }
     }

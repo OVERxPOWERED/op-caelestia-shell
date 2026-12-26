@@ -1,13 +1,14 @@
 import QtQuick
 import QtQuick.Effects
+import Caelestia.Config
 import qs.components
 import qs.components.effects
 import qs.services
 
 /**
- * Frosted pop-up for the AI view. The compositor only blurs what is behind the whole launcher,
- * so the chat under a pop-up is blurred here, and AiChatView cuts the sharp chat out from under
- * it (see AiMenus.holes). Without that cut, sharp text shows through the glass.
+ * Pop-up for the AI view that looks like components/controls/Menu.qml. The compositor only blurs what
+ * is behind the whole launcher, so the chat under a pop-up is blurred here, and AiChatView cuts the
+ * sharp chat out from under it (see AiMenus.holes). Without that cut, sharp text shows through the glass.
  */
 Item {
     id: root
@@ -16,32 +17,43 @@ Item {
     property bool open
     property bool up
     property bool alignRight
-    property real radius: 18
-    property real reveal: open ? 1 : 0
+    property real radius: Tokens.rounding.large
+    // Unfolds from the button it belongs to
+    property real unfold: open ? 1 : 0.1
 
     readonly property int bleed: 64
 
     default property alias content: body.data
 
-    visible: reveal > 0.01
+    visible: open || opacity > 0
     enabled: open
-    opacity: Math.min(1, reveal * 1.8)
-    scale: 0.86 + 0.14 * reveal
-    transformOrigin: up ? (alignRight ? Item.BottomRight : Item.BottomLeft) : (alignRight ? Item.TopRight : Item.TopLeft)
+    opacity: open ? 1 : 0
 
-    RectangularShadow {
+    transform: Scale {
+        yScale: root.unfold
+        origin.y: root.up ? root.height : 0
+    }
+
+    Behavior on opacity {
+        Anim {
+            type: Anim.DefaultEffects
+        }
+    }
+
+    Behavior on unfold {
+        Anim {}
+    }
+
+    Elevation {
         anchors.fill: parent
         radius: root.radius
-        blur: 34
-        offset.y: 10
-        color: Qt.alpha(Colours.palette.m3shadow, 0.45)
-        visible: !GameMode.enabled
+        level: 3
     }
 
     StyledClippingRect {
         anchors.fill: parent
         radius: root.radius
-        color: GameMode.enabled ? Colours.palette.m3surfaceContainerHigh : "transparent"
+        color: "transparent"
 
         ShaderEffectSource {
             id: grab
@@ -67,28 +79,11 @@ Item {
             blurEnabled: true
             blur: 1
             blurMax: 64
-            saturation: 0.5
-            brightness: 0.05
-        }
-
-        // Keeps text readable when a bright message is underneath
-        Rectangle {
-            anchors.fill: parent
-            color: Qt.alpha(Colours.palette.m3surface, 0.25)
         }
 
         Rectangle {
             anchors.fill: parent
-            gradient: Gradient {
-                GradientStop {
-                    position: 0
-                    color: Qt.alpha(Colours.palette.m3onSurface, 0.17)
-                }
-                GradientStop {
-                    position: 1
-                    color: Qt.alpha(Colours.palette.m3onSurface, 0.09)
-                }
-            }
+            color: GameMode.enabled ? Colours.palette.m3surfaceContainer : Colours.tPalette.m3surfaceContainer
         }
 
         Item {
@@ -108,12 +103,6 @@ Item {
         z: -1
         anchors.fill: parent
         onWheel: event => event.accepted = true
-    }
-
-    Behavior on reveal {
-        Anim {
-            type: root.open ? Anim.DefaultSpatial : Anim.FastEffects
-        }
     }
 
     Behavior on height {

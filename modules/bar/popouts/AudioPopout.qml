@@ -207,13 +207,12 @@ ColumnLayout {
         }
     }
 
-    // Multi-app volume card with fade-scroll indicator (no scrollbar)
+    // Every app that plays sound: three rows at a time, the wheel scrolls through the rest
     StyledRect {
         id: appsCard
 
-        // Fit 3 full rows + peek of 4th row before scrolling so overflow fade is clear
         readonly property real rowHeight: Math.max(24, Tokens.padding.medium * 2)
-        readonly property real maxListHeight: rowHeight * 3 + Tokens.spacing.medium * 2.5
+        readonly property real maxListHeight: rowHeight * 3 + Tokens.spacing.medium * 2
 
         Layout.fillWidth: true
         visible: streamRepeater.count > 0
@@ -235,22 +234,31 @@ ColumnLayout {
 
             anchors.fill: parent
             anchors.margins: Tokens.padding.medium
-            fadeAmount: scrollable ? 0.18 : 0
+            fadeAmount: scrollable ? 0.12 : 0
             interactive: scrollable
             contentWidth: width
             contentHeight: appLayout.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
 
+            StyledScrollBar.vertical: StyledScrollBar {
+                flickable: appFlickable
+                // Always there, or nothing would say that more apps follow
+                policy: appFlickable.scrollable ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+            }
+
             ColumnLayout {
                 id: appLayout
 
-                width: appFlickable.width
+                width: appFlickable.width - (appFlickable.scrollable ? Tokens.padding.medium : 0)
                 spacing: Tokens.spacing.medium
 
                 Repeater {
                     id: streamRepeater
 
-                    model: root.activeStreams
+                    // Keeps the rows, and with them the scroll position, when an app comes or goes
+                    model: ScriptModel {
+                        values: [...root.activeStreams]
+                    }
 
                     RowLayout {
                         id: streamRow
@@ -281,13 +289,11 @@ ColumnLayout {
                             Layout.fillWidth: true
                             implicitHeight: Tokens.padding.medium * 2
 
+                            // With more apps than fit, the wheel belongs to the list
                             WheelHandler {
+                                enabled: !appFlickable.scrollable
                                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                                 onWheel: event => {
-                                    if (appFlickable.scrollable && !(event.modifiers & Qt.ShiftModifier)) {
-                                        event.accepted = false;
-                                        return;
-                                    }
                                     const step = GlobalConfig.services.audioIncrement;
                                     const cur = streamRow.streamVol;
                                     if (event.angleDelta.y > 0)

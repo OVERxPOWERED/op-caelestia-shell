@@ -31,6 +31,8 @@ CustomMouseArea {
     property var hoveredEvents: []
     property bool tooltipOpen: false
     property bool tooltipPinned: false
+    // The card may reach over the neighbouring dashboard cards, which then have to be below this one
+    readonly property bool tooltipShown: tooltipCard.visible
 
     function formatTimeStr(t: string): string {
         if (!t || t.indexOf(":") === -1) return t;
@@ -371,38 +373,49 @@ CustomMouseArea {
         }
     }
 
-    // Event Tooltip Popover Card
-    StyledRect {
+    // Events of the hovered (or clicked) day
+    Elevation {
+        z: 99
+        anchors.fill: tooltipCard
+        radius: tooltipCard.radius
+        opacity: tooltipCard.opacity
+        scale: tooltipCard.scale
+        visible: tooltipCard.visible
+        level: 3
+    }
+
+    PopoverSurface {
         id: tooltipCard
+
+        readonly property int maxRows: 4
+        readonly property point dayPos: root.hoveredDayItem ? root.hoveredDayItem.mapToItem(root, root.hoveredDayItem.width / 2, root.hoveredDayItem.height) : Qt.point(0, 0)
+        readonly property bool below: dayPos.y + height + Tokens.padding.small <= root.height
 
         z: 100
         visible: opacity > 0
         opacity: root.tooltipOpen ? 1 : 0
         scale: root.tooltipOpen ? 1 : 0.94
-
-        Behavior on opacity {
-            Anim { type: Anim.FastEffects }
-        }
-        Behavior on scale {
-            Anim { type: Anim.FastSpatial }
-        }
-
-        readonly property point dayPos: root.hoveredDayItem
-            ? root.hoveredDayItem.mapToItem(root, root.hoveredDayItem.width / 2, root.hoveredDayItem.height)
-            : Qt.point(0, 0)
+        // Grows out of the day it belongs to
+        transformOrigin: below ? Item.Top : Item.Bottom
 
         x: Math.max(Tokens.padding.small, Math.min(root.width - width - Tokens.padding.small, dayPos.x - width / 2))
-        y: (dayPos.y + height + Tokens.padding.small <= root.height)
-            ? (dayPos.y + 6)
-            : Math.max(Tokens.padding.small, dayPos.y - (root.hoveredDayItem ? root.hoveredDayItem.height : 0) - height - 6)
+        y: below ? dayPos.y + 6 : dayPos.y - (root.hoveredDayItem?.height ?? 0) - height - 6
 
         implicitWidth: Math.min(260, root.width - Tokens.padding.medium * 2)
         implicitHeight: tooltipLayout.implicitHeight + Tokens.padding.medium * 2
+        radius: Tokens.rounding.large
 
-        color: Colours.tPalette.m3surfaceContainerHigh
-        radius: Tokens.rounding.medium
-        border.color: Colours.palette.m3outlineVariant
-        border.width: 1
+        Behavior on opacity {
+            Anim {
+                type: Anim.FastEffects
+            }
+        }
+
+        Behavior on scale {
+            Anim {
+                type: Anim.FastSpatial
+            }
+        }
 
         MouseArea {
             anchors.fill: parent
@@ -417,25 +430,21 @@ CustomMouseArea {
         ColumnLayout {
             id: tooltipLayout
 
-            anchors.fill: parent
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
             anchors.margins: Tokens.padding.medium
-            spacing: Tokens.spacing.extraSmall
+            spacing: Tokens.spacing.medium
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: Tokens.spacing.extraSmall
-
-                MaterialIcon {
-                    text: "calendar_month"
-                    color: Colours.palette.m3primary
-                    fontStyle: Tokens.font.icon.small
-                }
+                spacing: Tokens.spacing.small
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: root.hoveredDate ? Qt.formatDate(root.hoveredDate, "dddd, MMM d") : ""
-                    font: Tokens.font.title.builders.small.weight(Font.DemiBold).build()
-                    color: Colours.palette.m3onSurface
+                    text: root.hoveredDate ? Qt.formatDate(root.hoveredDate, "dddd, d MMM") : ""
+                    font: Tokens.font.label.builders.small.weight(Font.Medium).build()
+                    color: Colours.palette.m3primary
                     elide: Text.ElideRight
                 }
 
@@ -453,53 +462,56 @@ CustomMouseArea {
                 }
             }
 
-            StyledRect {
-                Layout.fillWidth: true
-                implicitHeight: 1
-                color: Colours.palette.m3outlineVariant
-            }
+            Repeater {
+                model: root.hoveredEvents.slice(0, tooltipCard.maxRows)
 
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: Tokens.spacing.small
+                delegate: RowLayout {
+                    id: eventRow
 
-                Repeater {
-                    model: root.hoveredEvents
+                    required property var modelData
 
-                    delegate: RowLayout {
-                        id: eventRow
+                    Layout.fillWidth: true
+                    spacing: Tokens.spacing.medium
 
-                        required property var modelData
+                    // Calendar colour
+                    Rectangle {
+                        Layout.fillHeight: true
+                        implicitWidth: 3
+                        radius: 1.5
+                        color: eventRow.modelData.color || Colours.palette.m3primary
+                    }
 
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: Tokens.spacing.small
-
-                        Rectangle {
-                            implicitWidth: 6
-                            implicitHeight: 6
-                            radius: 3
-                            color: eventRow.modelData.color || Colours.palette.m3primary
-                        }
+                        spacing: 0
 
                         StyledText {
                             Layout.fillWidth: true
                             text: eventRow.modelData.summary || Tr.tr("Untitled event")
-                            font: Tokens.font.body.small
+                            font: Tokens.font.label.builders.medium.weight(Font.Medium).build()
                             color: Colours.palette.m3onSurface
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
                             elide: Text.ElideRight
                         }
 
                         StyledText {
-                            text: {
-                                if (eventRow.modelData.allDay)
-                                    return Tr.tr("All day");
-                                return root.formatEventRange(eventRow.modelData.startTime, eventRow.modelData.endTime);
-                            }
-                            font: Tokens.font.body.builders.extraSmall.scale(0.95).build()
+                            Layout.fillWidth: true
+                            text: eventRow.modelData.allDay ? Tr.tr("All day") : root.formatEventRange(eventRow.modelData.startTime, eventRow.modelData.endTime)
+                            font: Tokens.font.label.small
                             color: Colours.palette.m3onSurfaceVariant
+                            elide: Text.ElideRight
                         }
                     }
                 }
+            }
+
+            StyledText {
+                visible: root.hoveredEvents.length > tooltipCard.maxRows
+                Layout.fillWidth: true
+                text: Tr.tr("%1 more").arg(root.hoveredEvents.length - tooltipCard.maxRows)
+                font: Tokens.font.label.small
+                color: Colours.palette.m3onSurfaceVariant
             }
         }
     }

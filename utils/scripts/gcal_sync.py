@@ -38,6 +38,14 @@ def get_default_dirs():
     cache_dir = os.path.join(xdg_cache, "caelestia", "calendar")
     return config_dir, cache_dir
 
+DAYS_BACK = 60
+DAYS_AHEAD = 400  # Over a year, so holidays such as 26 January show up well before they are due
+
+
+class SignInExpired(Exception):
+    """Google no longer accepts the saved sign-in. Only signing in again fixes this."""
+
+
 class GCalManager:
     def __init__(self, config_dir=None, cache_dir=None):
         default_config, default_cache = get_default_dirs()
@@ -146,6 +154,12 @@ class GCalManager:
                 tokens["expires_at"] = time.time() + expires_in
                 self.save_json(self.tokens_file, tokens)
                 return tokens["access_token"]
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", errors="replace")
+            if "invalid_grant" in body:
+                raise SignInExpired from e
+            sys.stderr.write(f"Failed to refresh access token: {e} {body}\n")
+            return None
         except Exception as e:
             sys.stderr.write(f"Failed to refresh access token: {e}\n")
             return None
@@ -369,10 +383,30 @@ class GCalManager:
         self.save_json(self.calendars_file, {"calendars": cal_items, "updated": time.time()})
         return cal_items
 
+    def fetch_events(self, url, token):
+        """All events of one calendar. Google sends at most 250 per page."""
+        items, page = [], ""
+        while True:
+            req = urllib.request.Request(
+                url + (f"&pageToken={urllib.parse.quote(page, safe='')}" if page else ""),
+                headers={"Authorization": f"Bearer {token}", "User-Agent": "Caelestia-Calendar/1.0"}
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            items += data.get("items", [])
+            page = data.get("nextPageToken", "")
+            if not page:
+                return items
+
     def sync(self):
-        token = self.get_valid_access_token()
+        if not self.is_authenticated():
+            return {"status": "error", "message": "Not authenticated"}
+        try:
+            token = self.get_valid_access_token()
+        except SignInExpired:
+            return {"status": "expired", "message": "Google sign-in expired"}
         if not token:
-            return {"status": "error", "message": "Not authenticated or token refresh failed"}
+            return {"status": "error", "message": "Could not reach Google"}
 
         tokens = self.get_tokens()
         email = tokens.get("email", "") if tokens else ""
@@ -382,11 +416,9 @@ class GCalManager:
         except Exception as e:
             return {"status": "error", "message": f"Failed to fetch calendar list: {e}"}
 
-        # Date window: start of previous month to end of next month
         now = datetime.datetime.now()
-        # ~60 days back and ~60 days forward
-        start_date = (now - datetime.timedelta(days=60)).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-        end_date = (now + datetime.timedelta(days=60)).replace(day=28, hour=23, minute=59, second=59, microsecond=0)
+        start_date = (now - datetime.timedelta(days=DAYS_BACK)).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        end_date = (now + datetime.timedelta(days=DAYS_AHEAD)).replace(hour=23, minute=59, second=59, microsecond=0)
 
         time_min = start_date.isoformat() + "Z"
         time_max = end_date.isoformat() + "Z"
@@ -403,17 +435,12 @@ class GCalManager:
             url = f"{EVENTS_ENDPOINT.format(calendarId=encoded_id)}?timeMin={time_min}&timeMax={time_max}&singleEvents=true&orderBy=startTime&maxResults=250"
 
             try:
-                req = urllib.request.Request(
-                    url,
-                    headers={"Authorization": f"Bearer {token}", "User-Agent": "Caelestia-Calendar/1.0"}
-                )
-                with urllib.request.urlopen(req, timeout=15) as resp:
-                    ev_data = json.loads(resp.read().decode("utf-8"))
+                items = self.fetch_events(url, token)
             except Exception as e:
                 sys.stderr.write(f"Error fetching events for {cal['summary']}: {e}\n")
                 continue
 
-            for item in ev_data.get("items", []):
+            for item in items:
                 summary = item.get("summary", "No Title")
                 start = item.get("start", {})
                 end = item.get("end", {})

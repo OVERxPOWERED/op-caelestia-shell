@@ -62,12 +62,14 @@ GridLayout {
         Layout.columnSpan: 3
         Layout.fillWidth: true
         Layout.preferredHeight: calendar.implicitHeight
+        z: calendar.tooltipShown ? 1 : 0
 
         radius: Tokens.rounding.extraLarge
 
         Calendar {
             id: calendar
 
+            z: tooltipShown ? 11 : 0 // Above this card's GlassRim
             screenState: root.screenState
         }
     }

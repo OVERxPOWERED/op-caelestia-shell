@@ -14,6 +14,8 @@ Singleton {
 
     property bool authenticated: false
     property bool syncing: false
+    // Google rejected the saved sign-in. The cached events stay visible but no longer update
+    property bool signInExpired: false
     property string accountEmail: ""
     property var calendars: []
     property var eventsMap: ({})
@@ -217,10 +219,16 @@ Singleton {
                     const res = JSON.parse(text);
                     if (res.status === "success") {
                         root.authenticated = true;
+                        root.signInExpired = false;
                         root.lastSyncTime = new Date();
                         root.statusMessage = Tr.tr("Events up to date");
                         eventsStorage.reload();
                         calendarsStorage.reload();
+                    } else if (res.status === "expired") {
+                        root.statusMessage = Tr.tr("Sign-in expired");
+                        if (!root.signInExpired)
+                            Toaster.toast(Tr.tr("Calendar stopped updating"), Tr.tr("Sign in to Google again in Settings > Services > Google Calendar"), "event_busy");
+                        root.signInExpired = true;
                     } else {
                         root.statusMessage = res.message || Tr.tr("Sync failed");
                         if (res.message && res.message.indexOf("Not authenticated") !== -1) {
@@ -251,6 +259,7 @@ Singleton {
                     const res = JSON.parse(text);
                     if (res.status === "success") {
                         root.authenticated = true;
+                        root.signInExpired = false;
                         root.accountEmail = res.email || "";
                         root.statusMessage = Tr.tr("Authenticated successfully");
                         Toaster.toast(Tr.tr("Google Calendar Connected"), Tr.tr("Logged in as %1").arg(res.email), "calendar_month");
@@ -312,9 +321,19 @@ Singleton {
 
         interval: Math.max(60, root.syncInterval) * 1000
         repeat: true
-        running: root.authenticated && !root.syncing
+        running: root.authenticated && !root.syncing && !root.signInExpired
 
         onTriggered: root.sync()
+    }
+
+    // The timer above only fires after a full interval, so catch up shortly after the shell starts
+    Timer {
+        interval: 20000
+        running: true
+        onTriggered: {
+            if (root.authenticated && Date.now() - root.lastSyncTime.getTime() > root.syncInterval * 1000)
+                root.sync();
+        }
     }
 
     LoggingCategory {

@@ -35,13 +35,23 @@ PageBase {
         InfoRow {
             first: true
             last: !CalendarService.authenticated
-            icon: CalendarService.authenticated ? "account_circle" : "no_accounts"
-            iconColour: CalendarService.authenticated ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
-            label: CalendarService.authenticated ? Tr.tr("Connected") : Tr.tr("Not connected")
+            icon: CalendarService.signInExpired ? "event_busy" : CalendarService.authenticated ? "account_circle" : "no_accounts"
+            iconColour: CalendarService.signInExpired ? Colours.palette.m3error : CalendarService.authenticated ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
+            label: CalendarService.signInExpired ? Tr.tr("Sign-in expired") : CalendarService.authenticated ? Tr.tr("Connected") : Tr.tr("Not connected")
             subtext: CalendarService.authenticated
                 ? (CalendarService.accountEmail || Tr.tr("Google account linked"))
                 : Tr.tr("Sign in to sync your Google Calendar events")
-            value: CalendarService.authenticated ? Tr.tr("Active") : ""
+            value: CalendarService.authenticated && !CalendarService.signInExpired ? Tr.tr("Active") : ""
+        }
+
+        RowButton {
+            visible: CalendarService.signInExpired
+            icon: "login"
+            trailingIcon: "open_in_browser"
+            text: CalendarService.syncing ? Tr.tr("Signing in...") : Tr.tr("Sign in again")
+            subtext: Tr.tr("Events have not updated since %1").arg(CalendarService.lastSyncTime.toLocaleDateString(Qt.locale(), "d MMMM"))
+            disabled: CalendarService.syncing
+            onClicked: CalendarService.login()
         }
 
         RowButton {
@@ -51,7 +61,7 @@ PageBase {
             subtext: CalendarService.statusMessage.length > 0
                 ? CalendarService.statusMessage
                 : (CalendarService.lastSyncTime.getTime() > 0
-                    ? Tr.tr("Last synced: %1").arg(CalendarService.lastSyncTime.toLocaleTimeString())
+                    ? Tr.tr("Last synced: %1").arg(CalendarService.lastSyncTime.toLocaleString(Qt.locale(), "d MMM, HH:mm"))
                     : Tr.tr("Click to synchronize events now"))
             disabled: CalendarService.syncing
             onClicked: CalendarService.sync()

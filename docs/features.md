@@ -86,9 +86,9 @@ Health checks and an optional background watchdog. See [nexus.md](nexus.md#docto
 ## Google Calendar
 
 Optional. Nexus > Services > Google Calendar connects an account (you create your own Google OAuth client for it); the dashboard
-calendar then marks days with events. Google warns that the app is not verified, which is normal for a client of your own: choose
-Advanced and continue, and tick the box for the calendar on the next page. While the client is in "Testing", Google ends the sign-in after
-seven days; publish it under Google Auth Platform > Audience to keep it.
+calendar then marks days with events. First publish the client under Google Auth Platform > Audience: while it is in "Testing", Google ends
+a sign-in after seven days. When signing in, Google warns that the app is not verified, which is normal for a client of your own: choose
+Advanced and continue, and tick the box for the calendar on the next page.
 
 ## Hardware
 

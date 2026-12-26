@@ -694,7 +694,7 @@ Item {
                     animate: VoiceTyping.enableAnimations
                     speedFactor: VoiceTyping.speedFactor
                     audioLevel: root.shown && VoiceTyping.liveWaveform ? VoiceTyping.audioLevel : (root.isListening ? 0.16 : 0.0)
-                    barLevels: VoiceTyping.liveWaveform ? VoiceTyping.barLevels : [0.12, 0.16, 0.14, 0.12]
+                    barLevels: root.shown && VoiceTyping.liveWaveform ? VoiceTyping.barLevels : [0.12, 0.16, 0.14, 0.12]
                     centerHoleRadius: 21
                     primaryColor: root.accentColor
                     secondaryColor: Colours.palette.m3onSurface

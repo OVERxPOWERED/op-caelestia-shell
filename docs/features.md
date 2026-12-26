@@ -85,10 +85,16 @@ Health checks and an optional background watchdog. See [nexus.md](nexus.md#docto
 
 ## Google Calendar
 
-Optional. Nexus > Services > Google Calendar connects an account (you create your own Google OAuth client for it); the dashboard
-calendar then marks days with events. First publish the client under Google Auth Platform > Audience: while it is in "Testing", Google ends
-a sign-in after seven days. When signing in, Google warns that the app is not verified, which is normal for a client of your own: choose
-Advanced and continue, and tick the box for the calendar on the next page.
+Optional. Nexus > Services > Google Calendar connects an account, using a Google app of your own; the dashboard calendar then marks days
+with events.
+
+1. With the Google account whose calendar you want, open the
+   [setup page for personal apps](https://console.cloud.google.com/auth/overview/personal), create a new project and choose Desktop app.
+2. Download the JSON file before closing the dialog, as Google does not show the secret again.
+3. Enable the [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com) for the new project.
+4. Import the file in Nexus, sign in, and turn on access to the calendar on Google's page.
+
+An older app of the type "External" also works, but while it is in "Testing" Google ends the sign-in after seven days.
 
 ## Hardware
 

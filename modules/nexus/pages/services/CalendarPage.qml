@@ -85,9 +85,11 @@ PageBase {
         RowButton {
             visible: !CalendarService.authenticated
             first: true
-            icon: "file_open"
+            icon: root.credentialsPath ? "task" : "file_open"
+            iconLabel.color: root.credentialsPath ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
+            trailingIcon: root.credentialsPath ? "check" : ""
             text: Tr.tr("Import client_secret.json")
-            subtext: root.credentialsPath.length > 0 ? root.credentialsPath : Tr.tr("Select downloaded OAuth credentials file")
+            subtext: root.credentialsPath ? Tr.tr("Imported %1. Now sign in below").arg(root.credentialsPath.split("/").pop()) : Tr.tr("Select downloaded OAuth credentials file")
             onClicked: browseCredentialsDialog.open()
 
             FileDialog {
@@ -103,7 +105,7 @@ PageBase {
         }
 
         TextFieldRow {
-            visible: !CalendarService.authenticated
+            visible: !CalendarService.authenticated && !root.credentialsPath
             label: Tr.tr("Client ID")
             subtext: Tr.tr("Google Cloud OAuth 2.0 Client ID")
             placeholderText: "xxxx.apps.googleusercontent.com"
@@ -112,7 +114,7 @@ PageBase {
         }
 
         TextFieldRow {
-            visible: !CalendarService.authenticated
+            visible: !CalendarService.authenticated && !root.credentialsPath
             label: Tr.tr("Client Secret")
             subtext: Tr.tr("Google Cloud OAuth 2.0 Client Secret")
             placeholderText: Tr.tr("Enter client secret")
@@ -125,8 +127,8 @@ PageBase {
             last: true
             icon: "login"
             trailingIcon: "open_in_browser"
-            text: CalendarService.syncing ? Tr.tr("Signing in...") : Tr.tr("Sign in with Google")
-            subtext: Tr.tr("Opens browser to authorize calendar access")
+            text: CalendarService.syncing ? Tr.tr("Waiting for you in the browser...") : Tr.tr("Sign in with Google")
+            subtext: CalendarService.syncing ? Tr.tr("On Google's page, turn on access to your calendar") : Tr.tr("Opens the browser. Turn on access to your calendar there")
             disabled: CalendarService.syncing || (root.credentialsPath.length === 0 && (root.clientIdText.trim().length === 0 || root.clientSecretText.trim().length === 0))
             onClicked: {
                 CalendarService.login(root.clientIdText.trim(), root.clientSecretText.trim(), root.credentialsPath);

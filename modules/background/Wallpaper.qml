@@ -20,6 +20,7 @@ Item {
     property string source: Wallpapers.current
     property Item current
     property bool completed
+    property string shownOn
 
     readonly property HyprlandMonitor monitor: root.screen ? Hypr.monitorFor(root.screen) : null
     readonly property var activeWs: monitor?.activeWorkspace ?? null
@@ -65,6 +66,19 @@ Item {
         });
     }
 
+    // Under the frozen picture of ThemeSpread nobody sees a fade, it would only take time
+    function reveal(item: Item, fade: Anim): void {
+        if (ThemeSpread.active)
+            item.opacity = 1;
+        else
+            fade.start();
+        // One that was replaced while it was loading does not count
+        if (item.path !== source)
+            return;
+        shownOn = screen?.name ?? "";
+        ThemeSpread.wallpaperShown(shownOn, source);
+    }
+
     onSourceChanged: {
         if (!source)
             current = null;
@@ -81,6 +95,8 @@ Item {
         else
             completed = true;
     }
+
+    Component.onDestruction: ThemeSpread.wallpaperGone(shownOn)
 
     Loader {
         asynchronous: true
@@ -162,7 +178,7 @@ Item {
 
             onStatusChanged: {
                 if (status === Image.Ready)
-                    anim.start();
+                    root.reveal(img, anim);
             }
 
             Anim on opacity {
@@ -200,7 +216,7 @@ Item {
 
             onStatusChanged: {
                 if (status === AnimatedImage.Ready)
-                    gifAnim.start();
+                    root.reveal(gif, gifAnim);
             }
 
             Anim on opacity {
@@ -274,14 +290,14 @@ Item {
 
             onIsReadyChanged: {
                 if (isReady && !vidFadeIn.running && opacity === 0)
-                    vidFadeIn.start();
+                    root.reveal(vidRoot, vidFadeIn);
             }
 
             onActiveShouldPlayChanged: syncPlayback()
 
             Component.onCompleted: {
                 if (isReady)
-                    vidFadeIn.start();
+                    root.reveal(vidRoot, vidFadeIn);
                 syncPlayback();
             }
 

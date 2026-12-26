@@ -202,9 +202,10 @@ Searcher {
         if (!path)
             return;
         _pendingLiveForPoster = "";
-        liveActive = false;
+        // In this order, or the previous still wallpaper would be loaded for a moment
         actualStaticPath = path;
         actualCurrent = path;
+        liveActive = false;
         saveLiveState();
         Quickshell.execDetached(["caelestia", "wallpaper", "-f", path, ...smartArg]);
     }

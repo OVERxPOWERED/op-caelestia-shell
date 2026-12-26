@@ -87,7 +87,7 @@ Searcher {
                 if (typeof GlobalConfig.save === "function")
                     GlobalConfig.save();
                 Wallpapers.setWallpaper(effectiveWallpaperPath);
-            }, 320);
+            }, 240);
         }
     }
 }

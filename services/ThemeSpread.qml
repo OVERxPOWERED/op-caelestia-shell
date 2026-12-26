@@ -21,9 +21,11 @@ Singleton {
 
     property var pending: null
     property var captured: ({})
-    property real appliedAt
+    // Screen name -> wallpaper that has been loaded there
+    property var shown: ({})
+    property bool coloursArrived
 
-    readonly property int duration: 950
+    readonly property int duration: 600
 
     // Runs `change`, which applies the theme. `delay` waits for a panel that is closing.
     function apply(change: var, delay = 0): void {
@@ -67,14 +69,25 @@ Singleton {
             change();
     }
 
-    // The colours can arrive long before a large wallpaper has loaded and faded in
-    function waitForSettle(): void {
-        settle.interval = Math.max(420, appliedAt + 1000 - Date.now());
-        settle.restart();
+    function wallpaperShown(screen: string, path: string): void {
+        shown[screen] = path;
+        openWhenReady();
+    }
+
+    // The screen was unplugged or its wallpaper switched off
+    function wallpaperGone(screen: string): void {
+        delete shown[screen];
+        openWhenReady();
+    }
+
+    // Opens the circle once the new colours have arrived and every screen has the new wallpaper
+    function openWhenReady(): void {
+        if (stage === "frozen" && coloursArrived && Object.values(shown).every(p => p === Wallpapers.current))
+            settle.restart();
     }
 
     function finish(): void {
-        for (const t of [begin, captureLimit, applyLater, settle, coloursLimit, spreadEnd, failsafe])
+        for (const t of [begin, captureLimit, applyLater, settle, coloursLimit, openLimit, spreadEnd, failsafe])
             t.stop();
         stage = "idle";
         runPending();
@@ -100,22 +113,24 @@ Singleton {
     Timer {
         id: applyLater
 
-        interval: 60
+        interval: 34
         onTriggered: {
-            root.appliedAt = Date.now();
+            root.coloursArrived = false;
             root.runPending();
             coloursLimit.start();
+            openLimit.start();
         }
     }
 
-    // The palette changes in one go; its fades and the wallpaper need a moment after that
     Connections {
         function onM3surfaceChanged(): void {
-            root.waitForSettle();
+            root.coloursArrived = true;
+            root.openWhenReady();
         }
 
         function onM3primaryChanged(): void {
-            root.waitForSettle();
+            root.coloursArrived = true;
+            root.openWhenReady();
         }
 
         enabled: root.stage === "frozen"
@@ -126,17 +141,31 @@ Singleton {
         id: coloursLimit
 
         // Reached when the new theme has the same colours
-        interval: 1500
-        onTriggered: root.waitForSettle()
+        interval: 800
+        onTriggered: {
+            root.coloursArrived = true;
+            root.openWhenReady();
+        }
+    }
+
+    // A wallpaper that never loads must not hold up the rest
+    Timer {
+        id: openLimit
+
+        interval: 2500
+        onTriggered: settle.restart()
     }
 
     Timer {
         id: settle
 
+        // Most of the colour fades, which last 300 ms, happen under the picture
+        interval: 150
         onTriggered: {
             if (root.stage !== "frozen")
                 return;
             coloursLimit.stop();
+            openLimit.stop();
             root.stage = "spreading";
             spreadEnd.start();
         }

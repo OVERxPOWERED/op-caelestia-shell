@@ -92,7 +92,7 @@ Searcher {
             } else if (command[0] === "setMode" && command.length > 1) {
                 list.screenState.launcher = false;
                 // The delay lets the launcher close first, or it would be frozen in the old picture
-                Colours.setMode(command[1], 320);
+                Colours.setMode(command[1], 240);
             } else {
                 list.screenState.launcher = false;
                 if (!SessionManager.exec(command))

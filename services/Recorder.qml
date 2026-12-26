@@ -23,6 +23,12 @@ Singleton {
         commandProc.exec(["sh", "-c", 'exec caelestia record "$@" </dev/null >/dev/null 2>&1', "sh", ...args]);
     }
 
+    // Looks whether a recording was started or stopped outside the shell
+    function check(): void {
+        if (!checkProc.running && !commandProc.running)
+            checkProc.running = true;
+    }
+
     function start(extraArgs = []): void {
         needsStart = true;
         startArgs = extraArgs;

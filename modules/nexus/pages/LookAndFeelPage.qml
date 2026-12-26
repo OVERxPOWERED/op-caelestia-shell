@@ -278,6 +278,54 @@ PageBase {
         }
 
         SectionHeader {
+            text: Tr.tr("Extras")
+        }
+
+        ToggleRow {
+            id: spreadRow
+
+            first: true
+            text: Tr.tr("Spread theme changes from the cursor")
+            subtext: Tr.tr("The new theme opens as a growing circle instead of fading in")
+            onToggled: Features.set("themeSpread", spreadRow.checked)
+
+            Binding {
+                target: spreadRow
+                property: "checked"
+                value: Features.themeSpread
+            }
+        }
+
+        ToggleRow {
+            id: activityRow
+
+            text: Tr.tr("Live activities in the bar")
+            subtext: Tr.tr("Downloads, recordings, the focus timer, long terminal commands and Claude Code")
+            onToggled: Features.set("liveActivities", activityRow.checked)
+
+            Binding {
+                target: activityRow
+                property: "checked"
+                value: Features.liveActivities
+            }
+        }
+
+        ToggleRow {
+            id: searchRow
+
+            last: true
+            text: Tr.tr("Search everything in the launcher")
+            subtext: Tr.tr("Open windows, settings, files and clipboard history next to your apps")
+            onToggled: Features.set("searchEverything", searchRow.checked)
+
+            Binding {
+                target: searchRow
+                property: "checked"
+                value: Features.searchEverything
+            }
+        }
+
+        SectionHeader {
             text: Tr.tr("App fonts")
         }
 

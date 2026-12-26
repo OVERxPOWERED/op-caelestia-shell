@@ -20,6 +20,11 @@ ColumnLayout {
     readonly property int vPadding: Tokens.padding.large
     property real workspacesTopY: Tokens.padding.large
 
+    // Not a config entry: it is only there while something is in progress
+    readonly property QtObject activitiesEntry: QtObject {
+        readonly property string id: "activities"
+    }
+
     function closeTray(): void {
         if (!Config.bar.tray.compact)
             return;
@@ -69,6 +74,10 @@ ColumnLayout {
                 popouts.hasCurrent = false;
                 tray.expanded = true;
             }
+        } else if (id === "activities") {
+            popouts.currentName = id;
+            popouts.currentCenter = Qt.binding(() => ch.mapToItem(root, 0, ch.implicitHeight / 2).y);
+            popouts.hasCurrent = true;
         } else if (id === "activeWindow" && Config.bar.popouts.activeWindow && Config.bar.activeWindow.showOnHover) {
             popouts.currentName = id.toLowerCase();
             popouts.currentCenter = (ch.item as Item).mapToItem(root, 0, (ch.item as Item).implicitHeight / 2).y ?? 0;
@@ -112,7 +121,14 @@ ColumnLayout {
         id: repeater
 
         model: ScriptModel {
-            values: root.Config.bar.entries.values.filter(e => e.enabled)
+            values: {
+                const entries = root.Config.bar.entries.values.filter(e => e.enabled);
+                if (Activities.keys.length === 0)
+                    return entries;
+                // Above the lower group: just after the last spacer
+                const at = entries.map(e => e.id).lastIndexOf("spacer") + 1;
+                return [...entries.slice(0, at), root.activitiesEntry, ...entries.slice(at)];
+            }
         }
 
         DelegateChooser {
@@ -176,6 +192,12 @@ ColumnLayout {
                     StatusIcons {
                         objectName: "taskbarStatusIcons"
                     }
+                }
+            }
+            DelegateChoice {
+                roleValue: "activities"
+                delegate: EntryWrapper {
+                    ActivityRings {}
                 }
             }
             DelegateChoice {

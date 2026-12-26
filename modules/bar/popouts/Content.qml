@@ -119,6 +119,11 @@ Item {
         }
 
         Popout {
+            name: "activities"
+            sourceComponent: ActivityList {}
+        }
+
+        Popout {
             name: "lockstatus"
             sourceComponent: LockStatus {}
         }

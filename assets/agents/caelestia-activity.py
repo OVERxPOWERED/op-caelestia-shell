@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Claude Code hook: lets the Caelestia bar show when Claude is working or needs an answer.
+"""Lets the Caelestia bar show when Claude Code, Codex or Antigravity is working or needs an answer.
 
-Setup is described in docs/activities.md. It never prints anything and always exits with 0, so it
-cannot influence Claude. It leaves one empty file per session in the runtime folder; its name holds
-the state, the tool being asked about and the project folder's name, nothing else:
-    claude-<session>.<pid>.<start time>.<working|ask|done|failed>.<tool>.<project>
+    caelestia-activity.py [claude|codex|agy]
+
+It is a hook for Claude Code and Codex, and a status line command for Antigravity (agy), whose hooks
+do not report questions. Setup is described in docs/activities.md. It always exits with 0 and says
+nothing that could influence the agent. It leaves one empty file per session in the runtime folder;
+its name holds the state, the tool being asked about and the project folder's name, nothing else:
+    <agent>-<session>.<pid>.<start time>.<working|ask|done|failed>.<tool>.<project>
 """
 
 import json
@@ -16,14 +19,15 @@ import time
 # Shorter turns end without a tick, like short terminal commands
 MIN_SECS = 10
 QUESTIONS = ("AskUserQuestion", "ExitPlanMode")
+AGENT = sys.argv[1] if len(sys.argv) > 1 else "claude"
 
 
 def clean(text: str) -> str:
     return re.sub(r"[^\w-]", "-", text)[:40]
 
 
-def claude_pid() -> int:
-    """The Claude process: the nearest ancestor that is not a shell."""
+def agent_pid() -> int:
+    """The agent's process: the nearest ancestor that is not a shell."""
     pid = os.getppid()
     for _ in range(4):
         with open(f"/proc/{pid}/comm") as f:
@@ -34,17 +38,42 @@ def claude_pid() -> int:
     return pid
 
 
+def agy_event(data: dict, state: str) -> tuple[str, str]:
+    """What the hook event would have been, from the state agy hands to its status line."""
+    now = data.get("agent_state")
+    if data.get("tool_confirmation_pending"):
+        return "PermissionRequest", ""
+    if now == "tool_use":
+        # Despite its name only seen while a question is on the screen
+        return "PermissionRequest", "AskUserQuestion"
+    if now == "working":
+        return ("ElicitationResult" if state == "ask" else "" if state == "working" else "UserPromptSubmit"), ""
+    if state in ("working", "ask"):
+        return {"idle": "Stop", "error": "StopFailure"}.get(now, ""), ""
+    return "", ""
+
+
 def main() -> None:
+    data = json.load(sys.stdin)
+    if AGENT == "codex" and data["hook_event_name"] == "Stop":
+        # Codex wants an answer in JSON to this one; an empty object changes nothing
+        print("{}")
     folder = os.path.join(os.environ["XDG_RUNTIME_DIR"], "caelestia-activity")
     if not os.path.isdir(folder):
         return
-    data = json.load(sys.stdin)
-    event = data["hook_event_name"]
-    tool = clean(data.get("tool_name") or "")
-    session = f"claude-{clean(data['session_id'])[:8]}"
+    # The end of a session id, as Codex starts them with the time. One agy window has one status line.
+    session = f"{AGENT}-{agent_pid() if AGENT == 'agy' else clean(data['session_id'][-8:])}"
 
     old = next((n for n in os.listdir(folder) if n.startswith(session + ".")), None)
     _, pid, start, state, asked, project = old.split(".") if old else ("", "", "", "", "", "")
+
+    if AGENT == "agy":
+        event, tool = agy_event(data, state)
+        if not event:
+            return
+    else:
+        event = data["hook_event_name"]
+        tool = clean(data.get("tool_name") or "")
 
     if event == "UserPromptSubmit":
         new = "working"
@@ -63,7 +92,7 @@ def main() -> None:
             return
         new = "working"
     elif event == "Stop":
-        # Claude carries on by itself once its subagents are done
+        # Claude Code carries on by itself once its subagents are done
         busy = any(t.get("type") == "subagent" for t in data.get("background_tasks") or [])
         new = "working" if busy else "done"
     elif event == "StopFailure":
@@ -83,7 +112,7 @@ def main() -> None:
     name = ".".join(
         (
             session,
-            pid or str(claude_pid()),
+            pid or str(agent_pid()),
             start or str(int(time.time())),
             new,
             tool if new == "ask" else "",

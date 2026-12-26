@@ -12,16 +12,21 @@ import qs.services
 import qs.utils
 
 // Things in progress that the bar shows: downloads, screen recordings, the focus timer, long
-// terminal commands and Claude Code. docs/activities.md describes the kinds and the setup.
+// terminal commands and coding agents. docs/activities.md describes the kinds and the setup.
 //
 // Commands come from assets/fish/caelestia-activity.fish, which only creates and renames empty files:
 //   <pid>.<start time>.<program>             while it runs
 //   <pid>.<start time>.<program>.done.<code> once it has ended
-// Claude Code comes from assets/claude/caelestia-activity.py in the same way:
-//   claude-<session>.<pid>.<start time>.<working|ask|done|failed>.<tool>.<project>
+// Claude Code, Codex and Antigravity come from assets/agents/caelestia-activity.py in the same way:
+//   <claude|codex|agy>-<session>.<pid>.<start time>.<working|ask|done|failed>.<tool>.<project>
 Singleton {
     id: root
 
+    readonly property var agents: ({
+            claude: "Claude",
+            codex: "Codex",
+            agy: "Antigravity"
+        })
     // Shorter commands never appear
     readonly property int commandAfter: 2
     // How long a finished activity stays, in seconds
@@ -125,9 +130,10 @@ Singleton {
         for (const f of commands.entries) {
             if (dismissed[f.path])
                 continue;
-            if (f.name.startsWith("claude-")) {
+            const agent = agents[f.name.split("-")[0]];
+            if (agent) {
                 const [session, pid, start, state, tool, project] = f.name.split(".");
-                const key = `claude:${session}`;
+                const key = `agent:${session}`;
                 const age = now - Number(start);
                 const base = {
                     detail: project,
@@ -138,21 +144,21 @@ Singleton {
                     asks[key] = Object.assign(base, {
                         kind: "ask",
                         icon: tool === "ExitPlanMode" || isQuestion(tool) ? "question_mark" : "front_hand",
-                        title: tool === "ExitPlanMode" ? Tr.tr("Claude has a plan to approve") : isQuestion(tool) ? Tr.tr("Claude has a question") : Tr.tr("Claude needs permission"),
-                        detail: isQuestion(tool) || tool === "ExitPlanMode" ? project : `${tool} · ${project}`
+                        title: tool === "ExitPlanMode" ? Tr.tr("%1 has a plan to approve").arg(agent) : isQuestion(tool) ? Tr.tr("%1 has a question").arg(agent) : Tr.tr("%1 needs permission").arg(agent),
+                        detail: !tool || isQuestion(tool) || tool === "ExitPlanMode" ? project : `${tool} · ${project}`
                     });
                 else if (state === "working" && age >= commandAfter)
                     out[key] = Object.assign(base, {
                         kind: "unknown",
                         icon: "smart_toy",
-                        title: Tr.tr("Claude is working"),
+                        title: Tr.tr("%1 is working").arg(agent),
                         detail: `${duration(age)} · ${project}`
                     });
                 else if (state === "done" || state === "failed")
                     out[key] = Object.assign(base, {
                         kind: "ended",
                         icon: state === "done" ? "check" : "priority_high",
-                        title: state === "done" ? Tr.tr("Claude is done") : Tr.tr("Claude stopped with an error"),
+                        title: state === "done" ? Tr.tr("%1 is done").arg(agent) : Tr.tr("%1 stopped with an error").arg(agent),
                         tone: state === "done" ? "" : "error"
                     });
                 continue;
@@ -487,14 +493,14 @@ Singleton {
         }
     }
 
-    // Claude Code does not report that a permission was granted until the tool has finished. A command
+    // Claude Code and Codex do not report that a permission was granted until the tool has finished. A command
     // it starts after asking gives it away.
     Timer {
         interval: 1000
         running: root.keys.some(k => root.items[k].kind === "ask")
         repeat: true
         onTriggered: Quickshell.execDetached(["sh", "-c", `cd "$1" || exit
-            for f in claude-*.ask.Bash.*; do
+            for f in *-*.ask.Bash.*; do
                 [ -e "$f" ] || continue
                 rest=\${f#*.}; pid=\${rest%%.*}
                 asked=$(( $(date +%s) - $(stat -c %Y -- "$f") ))
@@ -510,6 +516,6 @@ Singleton {
         running: root.enabled && commands.entries.length > 0
         repeat: true
         triggeredOnStart: true
-        onTriggered: Quickshell.execDetached(["sh", "-c", 'cd "$1" || exit; for f in *; do [ -e "$f" ] || continue; case $f in *.done.*) ;; *) p=$f; case $f in claude-*) p=${f#*.};; esac; [ -d "/proc/${p%%.*}" ] || rm -f -- "$f";; esac; done; find . -name "*.done.*" -mmin +1 -delete', "sh", root.commandDir])
+        onTriggered: Quickshell.execDetached(["sh", "-c", 'cd "$1" || exit; for f in *; do [ -e "$f" ] || continue; case $f in *.done.*) ;; *) p=$f; case $f in claude-*|codex-*|agy-*) p=${f#*.};; esac; [ -d "/proc/${p%%.*}" ] || rm -f -- "$f";; esac; done; find . -name "*.done.*" -mmin +1 -delete', "sh", root.commandDir])
     }
 }

@@ -25,7 +25,7 @@ function __caelestia_activity_start --on-event fish_preexec
     test -n "$name"; or return
 
     # Programs you sit in rather than wait for. The shell also notices the ones that take over the terminal
-    contains -- $name vi vim nvim nano hx emacs micro less more man info ssh mosh tmux zellij screen fish bash zsh sh python python3 ipython node claude htop btop top watch tail journalctl fzf yazi ranger nnn lazygit tig gdb psql sqlite3 mysql mpv cava foot kitty; and return
+    contains -- $name vi vim nvim nano hx emacs micro less more man info ssh mosh tmux zellij screen fish bash zsh sh python python3 ipython node claude codex agy htop btop top watch tail journalctl fzf yazi ranger nnn lazygit tig gdb psql sqlite3 mysql mpv cava foot kitty; and return
 
     set -g __caelestia_activity $dir/$fish_pid.(date +%s).$name
     echo -n >$__caelestia_activity

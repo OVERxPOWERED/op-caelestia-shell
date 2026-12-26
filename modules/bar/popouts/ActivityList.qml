@@ -28,7 +28,7 @@ ColumnLayout {
             readonly property var activity: Activities.items[modelData]
             readonly property string kind: modelData.split(":")[0]
             readonly property bool ended: activity?.kind === "ended"
-            // Claude or a command: the button leads to its terminal
+            // A coding agent or a command: the button leads to its terminal
             readonly property bool terminal: !!activity?.pid && !ended
 
             spacing: Tokens.spacing.large

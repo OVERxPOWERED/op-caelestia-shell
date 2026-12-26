@@ -17,6 +17,7 @@ StyledListView {
     required property ScreenState screenState
 
     property string displayText
+    property string shownText
 
     readonly property string requestedState: stateForText(search.text)
     readonly property string displayState: stateForText(displayText)
@@ -62,13 +63,19 @@ StyledListView {
         case "variant":
             return M3Variants.query(text);
         default:
-            return Apps.search(text);
+            // Picking an app for something else (e.g. the dock) only wants apps
+            return screenState.launcherPickCallback ? Apps.search(text) : Everything.find(text);
         }
     }
 
     model: ScriptModel {
         values: root.resultsForText(root.displayText)
-        onValuesChanged: root.currentIndex = 0
+        onValuesChanged: {
+            // Files and clipboard entries arrive later at the end: keep the selected row then
+            if (root.shownText !== root.displayText)
+                root.currentIndex = 0;
+            root.shownText = root.displayText;
+        }
     }
 
     spacing: Tokens.spacing.small
@@ -95,6 +102,8 @@ StyledListView {
     }
 
     state: screenState.launcher ? requestedState : displayState
+
+    onDisplayTextChanged: Everything.start(displayText)
 
     onStateChanged: {
         if (state === "scheme" || state === "variant")
@@ -278,8 +287,32 @@ StyledListView {
     Component {
         id: appItem
 
-        AppItem {
-            screenState: root.screenState
+        Loader {
+            id: result
+
+            required property var modelData
+
+            width: ListView.view?.width ?? 0
+            height: implicitHeight
+            sourceComponent: modelData?.kind ? otherResult : appResult
+
+            Component {
+                id: appResult
+
+                AppItem {
+                    modelData: result.modelData
+                    screenState: root.screenState
+                }
+            }
+
+            Component {
+                id: otherResult
+
+                EverythingItem {
+                    modelData: result.modelData
+                    screenState: root.screenState
+                }
+            }
         }
     }
 

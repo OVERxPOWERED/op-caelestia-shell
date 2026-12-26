@@ -13,9 +13,18 @@ Singleton {
 
     property var currentWindow: null
     property int pendingPageIdx: -1
+    // A SearchIndex entry to open, e.g. from the launcher
+    property var pendingEntry: null
 
     function create(parent: Item, props: var): void {
         if (root.currentWindow) {
+            if (root.pendingEntry) {
+                const open = Hypr.toplevels.values.find(t => t.title === root.currentWindow.title);
+                openPending(root.currentWindow.nexusItem.nState);
+                if (open)
+                    Hypr.dispatch(Hypr.usingLua ? `hl.dsp.focus({ window = "address:0x${open.address}" })` : `focuswindow address:0x${open.address}`);
+                return;
+            }
             if (root.pendingPageIdx >= 0) {
                 root.currentWindow.nexusItem.nState.currentPageIdx = root.pendingPageIdx;
                 root.pendingPageIdx = -1;
@@ -26,6 +35,12 @@ Singleton {
             return;
         }
         root.currentWindow = nexusComp.createObject(parent ?? dummy, props);
+    }
+
+    function openPending(state: NexusState): void {
+        const e = root.pendingEntry;
+        root.pendingEntry = null;
+        state.openSearchResult(e.page, e.sub, e.label, e.kind === "row");
     }
 
     QtObject {
@@ -114,6 +129,8 @@ Singleton {
                         nState.currentPageIdx = root.pendingPageIdx;
                         root.pendingPageIdx = -1;
                     }
+                    if (root.pendingEntry)
+                        root.openPending(nState);
                 }
             }
 

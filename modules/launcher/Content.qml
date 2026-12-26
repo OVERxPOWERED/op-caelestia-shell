@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Effects
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
@@ -40,6 +39,12 @@ Item {
         screenState.launcherAiMode = !screenState.launcherAiMode;
         search.text = "";
         Qt.callLater(root.focusActiveInput);
+    }
+
+    function pickAttachment(): void {
+        showAttachMenu = false;
+        screenState.freezeFocus = true;
+        assetPicker.open();
     }
 
     function sendAiPrompt(): void {
@@ -91,194 +96,6 @@ Item {
         }
     }
 
-    // Scrim to click-away when attach menu is morphed open
-    MouseArea {
-        z: 18
-        anchors.fill: parent
-        visible: root.aiMode && root.showAttachMenu
-        onClicked: root.showAttachMenu = false
-    }
-
-    // Morphing '+' Attach Button <-> Frosted Glass Attach List (morphs directly from button & back!)
-    StyledClippingRect {
-        id: attachMorphCard
-
-        readonly property bool open: root.aiMode && root.showAttachMenu
-        readonly property real slotX: bottomBar.x + attachSlotContainer.x
-        readonly property real slotY: bottomBar.y + attachSlotContainer.y
-        readonly property real slotSize: attachBtnMeasurer.implicitWidth
-        readonly property real openW: attachMenuCol.implicitWidth + Tokens.padding.small * 2
-        readonly property real openH: attachMenuCol.implicitHeight + Tokens.padding.small * 2
-
-        z: 25
-        x: slotX
-        y: open ? slotY + slotSize - openH : slotY
-        width: open ? openW : slotSize
-        height: open ? openH : slotSize
-        radius: open ? Tokens.rounding.large : slotSize / 2
-        color: "transparent"
-        visible: root.aiMode && opacity > 0.01
-        opacity: root.aiMode ? 1 : 0
-        scale: root.aiMode ? ( !open && attachHover.hovered ? 1.06 : 1 ) : 0.7
-
-        // Frosted blur of listWrapper behind the morphed attach menu
-        MultiEffect {
-            anchors.fill: parent
-            autoPaddingEnabled: false
-            blurEnabled: true
-            blur: 1.0
-            blurMax: 64
-            blurMultiplier: 1.2
-            visible: !GameMode.enabled && (attachMorphCard.open || attachMorphCard.height > attachMorphCard.slotSize + 4)
-
-            source: ShaderEffectSource {
-                sourceItem: listWrapper
-                sourceRect: Qt.rect(attachMorphCard.x - listWrapper.x, attachMorphCard.y - listWrapper.y, attachMorphCard.width, attachMorphCard.height)
-            }
-        }
-
-        StyledRect {
-            anchors.fill: parent
-            radius: attachMorphCard.radius
-            color: attachMorphCard.open ? Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.72) : Colours.palette.m3secondaryContainer
-            border.width: attachMorphCard.open ? 1 : 0
-            border.color: Colours.tPalette.m3outlineVariant
-
-            GlassRim {
-                z: 4
-                radius: parent.radius
-            }
-
-            Behavior on color {
-                CAnim {}
-            }
-        }
-
-        // Closed '+' button face
-        Item {
-            anchors.fill: parent
-            visible: opacity > 0.01
-            opacity: attachMorphCard.open ? 0 : 1
-
-            HoverHandler {
-                id: attachHover
-            }
-
-            StateLayer {
-                radius: attachMorphCard.radius
-                color: Colours.palette.m3onSecondaryContainer
-                onClicked: root.showAttachMenu = true
-            }
-
-            MaterialIcon {
-                anchors.centerIn: parent
-                anchors.verticalCenterOffset: 1
-                text: "add"
-                fontStyle: Tokens.font.icon.medium
-                color: Colours.palette.m3onSecondaryContainer
-            }
-
-            Behavior on opacity {
-                Anim {
-                    type: Anim.FastEffects
-                }
-            }
-        }
-
-        // Expanded Attach List Face
-        ColumnLayout {
-            id: attachMenuCol
-
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.margins: Tokens.padding.small
-            spacing: 2
-            visible: opacity > 0.01
-            opacity: attachMorphCard.open ? 1 : 0
-
-            Behavior on opacity {
-                Anim {
-                    type: Anim.DefaultEffects
-                }
-            }
-
-            AttachOption {
-                icon: "upload_file"
-                label: Tr.tr("Pick file, PDF, or image…")
-                onTriggered: {
-                    root.showAttachMenu = false;
-                    root.screenState.freezeFocus = true;
-                    assetPicker.open();
-                }
-            }
-
-            AttachOption {
-                icon: "content_paste"
-                label: Tr.tr("Attach from clipboard")
-                onTriggered: {
-                    root.showAttachMenu = false;
-                    AiChat.attachFromClipboard();
-                    root.focusActiveInput();
-                }
-            }
-
-            AttachOption {
-                icon: "screenshot_monitor"
-                label: Tr.tr("Capture full screen")
-                onTriggered: {
-                    root.showAttachMenu = false;
-                    AiChat.captureScreen(root.screenState);
-                }
-            }
-
-            AttachOption {
-                icon: "crop"
-                label: Tr.tr("Capture screen region")
-                onTriggered: {
-                    root.showAttachMenu = false;
-                    AiChat.captureArea(root.screenState);
-                }
-            }
-        }
-
-        Behavior on y {
-            Anim {
-                type: Anim.DefaultSpatial
-            }
-        }
-
-        Behavior on width {
-            Anim {
-                type: Anim.DefaultSpatial
-            }
-        }
-
-        Behavior on height {
-            Anim {
-                type: Anim.DefaultSpatial
-            }
-        }
-
-        Behavior on radius {
-            Anim {
-                type: Anim.DefaultSpatial
-            }
-        }
-
-        Behavior on opacity {
-            Anim {
-                type: Anim.FastEffects
-            }
-        }
-
-        Behavior on scale {
-            Anim {
-                type: Anim.FastSpatial
-            }
-        }
-    }
-
     RowLayout {
         id: bottomBar
 
@@ -289,25 +106,43 @@ Item {
         anchors.bottomMargin: CUtils.clamp(root.padding - Config.border.thickness, 0, root.padding)
         spacing: Tokens.spacing.small
 
-        // Reserved layout slot for the morphing '+' attach button
+        // '+' button for the attachment menu (AiMenus)
         Item {
             id: attachSlotContainer
 
             Layout.alignment: Qt.AlignVCenter
             Layout.leftMargin: root.aiMode ? 0 : -Tokens.spacing.small
-            implicitWidth: root.aiMode ? attachBtnMeasurer.implicitWidth : 0
-            implicitHeight: attachBtnMeasurer.implicitHeight
+            implicitWidth: root.aiMode ? attachBtn.implicitWidth : 0
+            implicitHeight: attachBtn.implicitHeight
             visible: implicitWidth > 0.5
 
             IconButton {
-                id: attachBtnMeasurer
+                id: attachBtn
 
-                visible: false
                 implicitWidth: search.implicitHeight
                 implicitHeight: search.implicitHeight
                 icon: "add"
                 type: IconButton.Tonal
                 radius: Tokens.rounding.full
+                opacity: root.aiMode ? 1 : 0
+                rotation: root.showAttachMenu ? 45 : 0
+                onClicked: {
+                    const opening = !root.showAttachMenu;
+                    list.aiView?.closePopovers();
+                    root.showAttachMenu = opening;
+                }
+
+                Behavior on opacity {
+                    Anim {
+                        type: Anim.FastEffects
+                    }
+                }
+
+                Behavior on rotation {
+                    Anim {
+                        type: Anim.FastSpatial
+                    }
+                }
             }
 
             Behavior on implicitWidth {
@@ -392,6 +227,8 @@ Item {
                             if (root.screenState.launcherPickCallback) {
                                 root.screenState.launcherPickCallback(currentItem.modelData);
                                 root.screenState.launcherPickCallback = undefined;
+                            } else if (currentItem.modelData.kind) {
+                                Everything.activate(currentItem.modelData);
                             } else {
                                 Apps.launch(currentItem.modelData);
                             }
@@ -560,7 +397,7 @@ Item {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.top: parent.top
-                        text: Tr.tr("Ask %1… (Shift+Enter: newline)").arg(AiChat.activeProviderLabel)
+                        text: Tr.tr("Ask %1…").arg(AiChat.activeProviderLabel)
                         color: Colours.palette.m3onSurfaceVariant
                         font: aiComposer.font
                         elide: Text.ElideRight
@@ -587,6 +424,7 @@ Item {
 
                         onCursorRectangleChanged: aiFlick.ensureCursorVisible()
                         onTextChanged: {
+                            root.showAttachMenu = false;
                             AiChat.currentDraft = text;
                             if (!root._settingAiHistory)
                                 AiChat.resetHistoryCursor();
@@ -841,70 +679,6 @@ Item {
         onRejected: {
             root.screenState.freezeFocus = false;
             root.focusActiveInput();
-        }
-    }
-
-    component AttachOption: StyledRect {
-        id: optRoot
-
-        required property string icon
-        required property string label
-
-        signal triggered
-
-        Layout.fillWidth: true
-        implicitWidth: optRow.implicitWidth + 16
-        implicitHeight: 34
-        radius: Tokens.rounding.medium
-        color: "transparent"
-
-        HoverHandler {
-            id: optHover
-        }
-
-        StateLayer {
-            radius: parent.radius
-            onClicked: optRoot.triggered()
-        }
-
-        RowLayout {
-            id: optRow
-
-            anchors.fill: parent
-            anchors.leftMargin: 6
-            anchors.rightMargin: 8
-            spacing: 8
-
-            StyledRect {
-                Layout.preferredWidth: 24
-                Layout.preferredHeight: 24
-                radius: 7
-                color: optHover.hovered ? Colours.palette.m3primaryContainer : Qt.alpha(Colours.palette.m3primary, 0.14)
-                scale: optHover.hovered ? 1.06 : 1
-
-                Behavior on color {
-                    CAnim {}
-                }
-
-                Behavior on scale {
-                    Anim {
-                        type: Anim.FastSpatial
-                    }
-                }
-
-                MaterialIcon {
-                    anchors.centerIn: parent
-                    text: optRoot.icon
-                    fontStyle: Tokens.font.icon.small
-                    color: optHover.hovered ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3primary
-                }
-            }
-
-            StyledText {
-                text: optRoot.label
-                font: Tokens.font.label.builders.medium.weight(Font.Medium).build()
-                color: Colours.palette.m3onSurface
-            }
         }
     }
 }

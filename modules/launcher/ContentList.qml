@@ -200,6 +200,7 @@ Item {
 
             screenState: root.screenState
             composer: root.content.aiComposer
+            launcher: root.content
         }
     }
 

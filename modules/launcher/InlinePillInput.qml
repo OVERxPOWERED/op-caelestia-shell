@@ -15,6 +15,10 @@ StyledRect {
 
     signal accepted
 
+    function grabFocus(): void {
+        inputField.forceActiveFocus();
+    }
+
     implicitHeight: 32
     radius: Tokens.rounding.medium
     color: Colours.tPalette.m3surfaceContainerLowest

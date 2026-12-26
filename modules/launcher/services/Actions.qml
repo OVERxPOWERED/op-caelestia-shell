@@ -91,7 +91,8 @@ Searcher {
                     list.search.text = `${GlobalConfig.launcher.actionPrefix}${command[1]} `;
             } else if (command[0] === "setMode" && command.length > 1) {
                 list.screenState.launcher = false;
-                Colours.setMode(command[1]);
+                // The delay lets the launcher close first, or it would be frozen in the old picture
+                Colours.setMode(command[1], 320);
             } else {
                 list.screenState.launcher = false;
                 if (!SessionManager.exec(command))

@@ -47,6 +47,7 @@ ShellRoot {
     QuickNote {}
     Clipboard {}
     VoicePill {}
+    ThemeSpreadOverlay {}
     Lock {
         id: lock
     }

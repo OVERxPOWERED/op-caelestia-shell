@@ -146,11 +146,15 @@ PageBase {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            GlobalConfig.paths.themeName = themeCard.modelData.folder;
-                            if (typeof GlobalConfig.save === "function")
-                                GlobalConfig.save();
-                            if (themeCard.modelData.effectiveWallpaperPath)
-                                Wallpapers.setWallpaper(themeCard.modelData.effectiveWallpaperPath);
+                            const folder = themeCard.modelData.folder;
+                            const wallpaper = themeCard.modelData.effectiveWallpaperPath;
+                            ThemeSpread.apply(() => {
+                                GlobalConfig.paths.themeName = folder;
+                                if (typeof GlobalConfig.save === "function")
+                                    GlobalConfig.save();
+                                if (wallpaper)
+                                    Wallpapers.setWallpaper(wallpaper);
+                            });
                         }
                     }
                 }

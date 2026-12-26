@@ -80,10 +80,13 @@ Searcher {
 
         function onClicked(list: AppList): void {
             list.screenState.launcher = false;
-            GlobalConfig.paths.themeName = folder;
-            if (typeof GlobalConfig.save === "function")
-                GlobalConfig.save();
-            Wallpapers.setWallpaper(effectiveWallpaperPath);
+            // The delay lets the launcher close first, or it would be frozen in the old picture
+            ThemeSpread.apply(() => {
+                GlobalConfig.paths.themeName = folder;
+                if (typeof GlobalConfig.save === "function")
+                    GlobalConfig.save();
+                Wallpapers.setWallpaper(effectiveWallpaperPath);
+            }, 320);
         }
     }
 }

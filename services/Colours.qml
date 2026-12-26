@@ -92,8 +92,8 @@ Singleton {
         }
     }
 
-    function setMode(mode: string): void {
-        Quickshell.execDetached(["caelestia", "scheme", "set", "--notify", "-m", mode]);
+    function setMode(mode: string, delay = 0): void {
+        ThemeSpread.apply(() => Quickshell.execDetached(["caelestia", "scheme", "set", "--notify", "-m", mode]), delay);
     }
 
     function toggleTransparency(notify: bool): void {

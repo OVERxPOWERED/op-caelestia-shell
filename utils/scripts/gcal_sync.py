@@ -15,6 +15,7 @@ import http.server
 import socketserver
 import webbrowser
 import datetime
+import html
 from argparse import ArgumentParser
 
 DEFAULT_PORT = 8765
@@ -37,6 +38,24 @@ def get_default_dirs():
     config_dir = os.path.join(xdg_config, "caelestia", "calendar")
     cache_dir = os.path.join(xdg_cache, "caelestia", "calendar")
     return config_dir, cache_dir
+
+CALENDAR_SCOPE = SCOPES[0]
+LOGIN_TIMEOUT = 300
+
+PAGE = """<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Caelestia - {title}</title>
+<style>
+  body {{ font-family: system-ui, -apple-system, sans-serif; background: #121212; color: #e0e0e0; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }}
+  .card {{ background: #1e1e1e; padding: 2rem 3rem; border-radius: 16px; border: 1px solid #333; text-align: center; max-width: 420px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); }}
+  h2 {{ color: {colour}; margin-top: 0; }}
+  p {{ color: #bbb; line-height: 1.5; }}
+  a {{ display: inline-block; margin-top: .5rem; padding: .7rem 1.4rem; border-radius: 99px; background: #8ab4f8; color: #10233f; text-decoration: none; font-weight: 600; }}
+</style>
+</head>
+<body><div class="card"><h2>{title}</h2><p>{text}</p>{button}</div></body>
+</html>
+"""
 
 DAYS_BACK = 60
 DAYS_AHEAD = 400  # Over a year, so holidays such as 26 January show up well before they are due
@@ -72,7 +91,10 @@ class GCalManager:
 
     def save_json(self, path, data):
         tmp_path = path + ".tmp"
-        with open(tmp_path, "w", encoding="utf-8") as f:
+        # Sign-in data is nobody else's business
+        fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
         os.replace(tmp_path, path)
 
@@ -183,56 +205,6 @@ class GCalManager:
         # Save credentials for future refreshes
         self.save_credentials(creds["client_id"], creds["client_secret"])
 
-        # Setup local OAuth callback receiver
-        auth_code_holder = {"code": None, "error": None}
-
-        class OAuthCallbackHandler(http.server.BaseHTTPRequestHandler):
-            def log_message(self, format, *args):
-                pass  # Suppress console log
-
-            def do_GET(self):
-                parsed = urllib.parse.urlparse(self.path)
-                if parsed.path == "/callback":
-                    params = urllib.parse.parse_qs(parsed.query)
-                    if "code" in params:
-                        auth_code_holder["code"] = params["code"][0]
-                        self.send_response(200)
-                        self.send_header("Content-Type", "text/html; charset=utf-8")
-                        self.end_headers()
-                        html = """
-                        <!DOCTYPE html>
-                        <html>
-                        <head><title>Caelestia - Authentication Successful</title>
-                        <style>
-                          body { font-family: system-ui, -apple-system, sans-serif; background: #121212; color: #e0e0e0; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
-                          .card { background: #1e1e1e; padding: 2rem 3rem; border-radius: 16px; border: 1px solid #333; text-align: center; max-width: 400px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); }
-                          h2 { color: #8ab4f8; margin-top: 0; }
-                          p { color: #aaa; line-height: 1.5; }
-                        </style>
-                        </head>
-                        <body>
-                          <div class="card">
-                            <h2>Authentication Successful</h2>
-                            <p>Google Calendar has been successfully linked with Caelestia Shell.</p>
-                            <p>You can close this tab and return to your desktop.</p>
-                          </div>
-                        </body>
-                        </html>
-                        """
-                        self.wfile.write(html.encode("utf-8"))
-                    elif "error" in params:
-                        auth_code_holder["error"] = params["error"][0]
-                        self.send_response(400)
-                        self.send_header("Content-Type", "text/html; charset=utf-8")
-                        self.end_headers()
-                        self.wfile.write(b"Authentication failed or cancelled.")
-                    else:
-                        self.send_response(404)
-                        self.end_headers()
-                else:
-                    self.send_response(404)
-                    self.end_headers()
-
         params = {
             "client_id": creds["client_id"],
             "redirect_uri": REDIRECT_URI,
@@ -243,11 +215,47 @@ class GCalManager:
         }
         auth_url = f"{AUTH_ENDPOINT}?{urllib.parse.urlencode(params)}"
 
-        server = None
+        # The browser only shows success once Google has really handed over the tokens
+        manager = self
+        outcome = {"tokens": None, "error": None}
+
+        class OAuthCallbackHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                pass  # Suppress console log
+
+            def show(self, status, title, text, retry=False):
+                button = f'<a href="{html.escape(auth_url)}">Try again</a>' if retry else ""
+                page = PAGE.format(title=title, text=html.escape(text), button=button, colour="#8ab4f8" if status == 200 else "#f2b8b5")
+                self.send_response(status)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(page.encode("utf-8"))
+
+            def do_GET(self):
+                parsed = urllib.parse.urlparse(self.path)
+                params = urllib.parse.parse_qs(parsed.query)
+                if parsed.path != "/callback" or not ("code" in params or "error" in params):
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+
+                if "error" in params:
+                    denied = params["error"][0] == "access_denied"
+                    outcome["error"] = "You did not allow access" if denied else f"Google answered: {params['error'][0]}"
+                    self.show(400, "Not signed in", outcome["error"], retry=True)
+                    return
+
+                tokens, error = manager.exchange_code(creds, params["code"][0])
+                if error:
+                    outcome["error"] = error
+                    self.show(400, "Not signed in yet", error, retry=True)
+                else:
+                    outcome["tokens"] = tokens
+                    self.show(200, "Signed in", "Google Calendar is linked with Caelestia Shell. You can close this tab.")
+
         try:
             socketserver.TCPServer.allow_reuse_address = True
             server = socketserver.TCPServer(("127.0.0.1", DEFAULT_PORT), OAuthCallbackHandler)
-            server.timeout = 180  # 3 minute timeout
         except Exception as e:
             return {"status": "error", "message": f"Could not bind local port {DEFAULT_PORT}: {e}"}
 
@@ -257,53 +265,18 @@ class GCalManager:
         except Exception as e:
             sys.stderr.write(f"Could not open browser automatically: {e}\n")
 
-        # Wait for callback
-        while auth_code_holder["code"] is None and auth_code_holder["error"] is None:
-            server.handle_request()
+        # After a mistake the page offers another try, so keep listening for a while
+        deadline = time.time() + LOGIN_TIMEOUT
+        with server:
+            while outcome["tokens"] is None and time.time() < deadline:
+                server.timeout = min(5, max(0.1, deadline - time.time()))
+                server.handle_request()
+                if outcome["error"]:
+                    deadline = min(deadline, time.time() + 120)
 
-        server.server_close()
-
-        if auth_code_holder["error"]:
-            return {"status": "error", "message": f"OAuth error: {auth_code_holder['error']}"}
-
-        code = auth_code_holder["code"]
-        if not code:
-            return {"status": "error", "message": "Authentication timed out"}
-
-        # Exchange authorization code for tokens
-        token_data = {
-            "client_id": creds["client_id"],
-            "client_secret": creds["client_secret"],
-            "code": code,
-            "grant_type": "authorization_code",
-            "redirect_uri": REDIRECT_URI,
-        }
-        req = urllib.request.Request(
-            TOKEN_ENDPOINT,
-            data=urllib.parse.urlencode(token_data).encode("utf-8"),
-            headers={"Content-Type": "application/x-www-form-urlencoded", "User-Agent": "Caelestia-Calendar/1.0"}
-        )
-
-        try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                token_resp = json.loads(resp.read().decode("utf-8"))
-        except Exception as e:
-            return {"status": "error", "message": f"Token exchange failed: {e}"}
-
-        tokens = {
-            "access_token": token_resp["access_token"],
-            "refresh_token": token_resp.get("refresh_token"),
-            "expires_at": time.time() + token_resp.get("expires_in", 3600),
-            "scope": token_resp.get("scope", ""),
-        }
-
-        # Check if calendar scope was granted
-        granted_scope = token_resp.get("scope", "")
-        if "calendar" not in granted_scope:
-            return {
-                "status": "error",
-                "message": "Calendar permission was not granted. Please ensure 'Google Calendar API' is enabled in Google Cloud Console, and check the box for 'See and download any calendar you can access' on Google's sign-in screen."
-            }
+        tokens = outcome["tokens"]
+        if not tokens:
+            return {"status": "error", "message": outcome["error"] or "Nobody signed in within five minutes"}
 
         # Get user email
         email = self.fetch_user_email(tokens["access_token"])
@@ -326,6 +299,43 @@ class GCalManager:
             "email": email,
             "sync": sync_res,
         }
+
+    def exchange_code(self, creds, code):
+        """Turns the code from the browser into tokens: (tokens, None) or (None, what went wrong)."""
+        req = urllib.request.Request(
+            TOKEN_ENDPOINT,
+            data=urllib.parse.urlencode({
+                "client_id": creds["client_id"],
+                "client_secret": creds["client_secret"],
+                "code": code,
+                "grant_type": "authorization_code",
+                "redirect_uri": REDIRECT_URI,
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/x-www-form-urlencoded", "User-Agent": "Caelestia-Calendar/1.0"}
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            try:
+                body = json.loads(e.read().decode("utf-8", errors="replace"))
+                reason = f"{body.get('error', e.code)}: {body.get('error_description', '')}".strip(": ")
+            except ValueError:
+                reason = str(e)
+            return None, f"Google refused the sign-in ({reason})"
+        except Exception as e:
+            return None, f"Could not reach Google: {e}"
+
+        # Google lets people sign in without ticking the box for the calendar
+        if CALENDAR_SCOPE not in data.get("scope", "").split():
+            return None, "The calendar box was not ticked. Try again, and on Google's page tick \"See and download any calendar you can access using your Google Calendar\" before you continue."
+
+        return {
+            "access_token": data["access_token"],
+            "refresh_token": data.get("refresh_token"),
+            "expires_at": time.time() + data.get("expires_in", 3600),
+            "scope": data.get("scope", ""),
+        }, None
 
     def fetch_user_email(self, access_token):
         try:

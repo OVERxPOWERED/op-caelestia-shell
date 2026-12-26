@@ -277,7 +277,7 @@ Singleton {
         }
         onExited: code => {
             root.syncing = false;
-            if (code !== 0 && root.authenticated === false) {
+            if (code !== 0 && root.statusMessage === Tr.tr("Waiting for Google authentication in browser...")) {
                 root.statusMessage = Tr.tr("Login process exited or cancelled");
             }
         }

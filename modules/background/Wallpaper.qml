@@ -43,9 +43,11 @@ Item {
     }
 
     readonly property bool pausedByBattery: Config.background.liveWallpaper.pauseOnBattery && UPower.onBattery
+    readonly property bool pausedByPowerSaver: (Config.background.liveWallpaper.pauseOnPowerSaver ?? true) && PowerProfiles.profile === PowerProfile.PowerSaver
     readonly property bool shouldPlay: Config.background.liveWallpaper.enabled
         && !hasOpenWindow
         && !pausedByBattery
+        && !pausedByPowerSaver
         && !GameMode.enabled
         && !Wallpapers.sessionLocked
 

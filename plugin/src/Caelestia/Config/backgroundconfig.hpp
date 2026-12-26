@@ -62,6 +62,7 @@ class LiveWallpaper : public settings::ObjectNode {
     CONFIG_PROPERTY(bool, pauseOnWindow, true)
     CONFIG_PROPERTY(bool, pauseOnFloating, true)
     CONFIG_PROPERTY(bool, pauseOnBattery, false)
+    CONFIG_PROPERTY(bool, pauseOnPowerSaver, true)
     CONFIG_PROPERTY(bool, smoothTransition, true)
     CONFIG_PROPERTY(int, transitionDuration, 400)
 };

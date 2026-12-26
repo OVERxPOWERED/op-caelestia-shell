@@ -44,6 +44,13 @@ Dotted names are nested objects: `dock.maxSlots` is `{ "dock": { "maxSlots": 5 }
 | `background.visualiser.blur` | bool | `false` |
 | `background.visualiser.rounding` | number | `1` |
 | `background.visualiser.spacing` | number | `1` |
+| `background.liveWallpaper.enabled` | bool | `true` |
+| `background.liveWallpaper.pauseOnWindow` | bool | `true` |
+| `background.liveWallpaper.pauseOnFloating` | bool | `true` |
+| `background.liveWallpaper.pauseOnBattery` | bool | `false` |
+| `background.liveWallpaper.pauseOnPowerSaver` | bool | `true` |
+| `background.liveWallpaper.smoothTransition` | bool | `true` |
+| `background.liveWallpaper.transitionDuration` | int | `400` |
 
 ## `bar`
 
@@ -103,10 +110,12 @@ Dotted names are nested objects: `dock.maxSlots` is `{ "dock": { "maxSlots": 5 }
 | `dashboard.showMedia` | bool | `true` |
 | `dashboard.showPerformance` | bool | `true` |
 | `dashboard.showWeather` | bool | `true` |
+| `dashboard.showFocus` | bool | `true` |
 | `dashboard.showClockSeconds` | bool | `false` |
 | `dashboard.mediaUpdateInterval` | int | `500` |
 | `dashboard.resourceUpdateInterval` | int | `1000` |
 | `dashboard.dragThreshold` | int | `50` |
+| `dashboard.tabs` | list | `built-in list` |
 | `dashboard.performance.showBattery` | bool | `true` |
 | `dashboard.performance.showGpu` | bool | `true` |
 | `dashboard.performance.showCpu` | bool | `true` |
@@ -161,6 +170,8 @@ Dotted names are nested objects: `dock.maxSlots` is `{ "dock": { "maxSlots": 5 }
 | `lock.recolourLogo` | bool | `true` |
 | `lock.showClock` | bool | `true` |
 | `lock.showProfile` | bool | `true` |
+| `lock.profileShape` | string | `"ClamShell"` |
+| `lock.randomProfileShape` | bool | `false` |
 | `lock.showActions` | bool | `true` |
 | `lock.showWeather` | bool | `true` |
 | `lock.showResources` | bool | `true` |
@@ -173,7 +184,10 @@ Dotted names are nested objects: `dock.maxSlots` is `{ "dock": { "maxSlots": 5 }
 | `lock.mediaPosition` | string | `"bottom-left"` |
 | `lock.notifsPosition` | string | `"bottom-right"` |
 | `lock.fetchPosition` | string | `"center-left"` |
-| `lock.fetchPlacement` | string | `"top"` |
+| `lock.fetchPlacement` | string | `"free"` |
+| `lock.gridSnap` | bool | `true` |
+| `lock.gridColumns` | int | `24` |
+| `lock.gridRows` | int | `16` |
 | `lock.enableFprint` | bool | `true` |
 | `lock.maxFprintTries` | int | `3` |
 | `lock.enableHowdy` | bool | `true` |
@@ -182,6 +196,27 @@ Dotted names are nested objects: `dock.maxSlots` is `{ "dock": { "maxSlots": 5 }
 | `lock.enablePattern` | bool | `false` |
 | `lock.hideNotifs` | bool | `false` |
 | `lock.enableSessionControls` | bool | `false` |
+| `lock.centerLayout.x` | number | `-1.0` |
+| `lock.centerLayout.y` | number | `-1.0` |
+| `lock.centerLayout.scale` | number | `1.0` |
+| `lock.weatherLayout.x` | number | `-1.0` |
+| `lock.weatherLayout.y` | number | `-1.0` |
+| `lock.weatherLayout.scale` | number | `1.0` |
+| `lock.resourcesLayout.x` | number | `-1.0` |
+| `lock.resourcesLayout.y` | number | `-1.0` |
+| `lock.resourcesLayout.scale` | number | `1.0` |
+| `lock.mediaLayout.x` | number | `-1.0` |
+| `lock.mediaLayout.y` | number | `-1.0` |
+| `lock.mediaLayout.scale` | number | `1.0` |
+| `lock.fetchLayout.x` | number | `-1.0` |
+| `lock.fetchLayout.y` | number | `-1.0` |
+| `lock.fetchLayout.scale` | number | `1.0` |
+| `lock.notifsLayout.x` | number | `-1.0` |
+| `lock.notifsLayout.y` | number | `-1.0` |
+| `lock.notifsLayout.scale` | number | `1.0` |
+| `lock.heroLayout.x` | number | `-1.0` |
+| `lock.heroLayout.y` | number | `-1.0` |
+| `lock.heroLayout.scale` | number | `1.0` |
 
 ## `nexus`
 
@@ -267,7 +302,12 @@ Dotted names are nested objects: `dock.maxSlots` is `{ "dock": { "maxSlots": 5 }
 | --- | --- | --- |
 | `paths.themeName` | string | `"Nebula"` |
 | `paths.wallpaperDir` | string | `~/Pictures/Wallpapers` |
+| `paths.liveWallpaperDir` | string | `~/Pictures/LiveWallpapers` |
 | `paths.lyricsDir` | string | `~/Music/Lyrics/` |
+| `paths.customSessionGif` | string | empty |
+| `paths.customMediaGif` | string | empty |
+| `paths.customLockGif` | string | empty |
+| `paths.customNotifBg` | string | empty |
 | `paths.noNotifsPic` | string | `"root:/assets/dino.png"` |
 | `paths.lockNoNotifsPic` | string | `"root:/assets/dino.png"` |
 

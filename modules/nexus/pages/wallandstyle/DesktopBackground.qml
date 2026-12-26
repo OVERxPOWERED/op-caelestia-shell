@@ -87,6 +87,14 @@ PageBase {
         }
 
         ToggleRow {
+            text: qsTr("Pause on power saver")
+            subtext: qsTr("Automatically pause live wallpapers while the Power Saver profile is active")
+            disabled: !Config.background.liveWallpaper.enabled
+            checked: Config.background.liveWallpaper.pauseOnPowerSaver
+            onToggled: GlobalConfig.background.liveWallpaper.pauseOnPowerSaver = checked
+        }
+
+        ToggleRow {
             text: qsTr("Smooth play/pause transition")
             subtext: qsTr("Ease playback speed gently when pausing and resuming")
             disabled: !Config.background.liveWallpaper.enabled

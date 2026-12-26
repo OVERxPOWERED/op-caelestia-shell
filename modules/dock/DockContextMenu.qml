@@ -36,40 +36,50 @@ MouseArea {
     }
     anchors.fill: parent
 
-    visible: expanded || opacity > 0
+    // Grown and shrunk rather than faded: the compositor only blurs behind surfaces above a certain
+    // opacity, so a fade would show the menu without blur first and then snap it on
+    property real reveal: expanded ? 1 : 0
+
+    visible: reveal > 0.01
     enabled: expanded
     hoverEnabled: expanded
     cursorShape: expanded ? Qt.ArrowCursor : undefined
     onClicked: expanded = false
 
-    opacity: expanded ? 1 : 0
-    layer.enabled: opacity < 1
-
-    Behavior on opacity {
+    Behavior on reveal {
         Anim {
-            type: Anim.DefaultEffects
+            type: Anim.FastSpatial
         }
     }
 
-    Elevation {
+    Item {
         id: menu
+
+        readonly property real radius: Tokens.rounding.large
 
         x: Math.min(Math.max(0, root.menuX), (root.parent?.width ?? 0) - width - Tokens.padding.medium)
         y: Math.max(Tokens.padding.medium, root.menuY - height - Tokens.padding.small)
 
-        radius: Tokens.rounding.large
-        level: 2
-
-        implicitWidth: 260
+        implicitWidth: 320
         implicitHeight: column.implicitHeight + column.anchors.margins * 2
 
-        transform: Scale {
-            yScale: root.expanded ? 1 : 0.1
-            origin.y: menu.height
+        width: implicitWidth
+        height: implicitHeight
 
-            Behavior on yScale {
-                Anim {}
-            }
+        // Faint, because it also lies under the glass and would darken it until no blur is visible
+        Elevation {
+            anchors.fill: parent
+            radius: menu.radius
+            level: 2
+            opacity: 0.3
+        }
+
+        // Out of the icon that was clicked
+        transform: Scale {
+            xScale: root.reveal
+            yScale: root.reveal
+            origin.x: Math.max(0, Math.min(menu.width, root.menuX - menu.x))
+            origin.y: menu.height
         }
 
         MouseArea {
@@ -82,7 +92,8 @@ MouseArea {
         StyledRect {
             anchors.fill: parent
             radius: parent.radius
-            color: Colours.tPalette.m3surfaceContainer
+            // Thinner glass than the panels, so the blur shows. Colours.reloadHyprRules stops the blur below 0.57
+            color: Qt.alpha(Colours.palette.m3surfaceContainer, Colours.transparency.enabled ? Math.min(0.64, Colours.transparency.base) : 1)
 
             GlassRim {
                 z: 10
@@ -95,6 +106,7 @@ MouseArea {
 
                 anchors.fill: parent
                 anchors.margins: Tokens.padding.extraSmall
+                opacity: root.reveal
                 spacing: 0
 
                 Repeater {
@@ -115,7 +127,7 @@ MouseArea {
                         implicitWidth: isSep ? 0 : optionRow.implicitWidth + Tokens.padding.medium * 2
                         implicitHeight: isSep
                             ? sepLine.height + Tokens.padding.extraSmall * 2
-                            : optionRow.implicitHeight + Tokens.padding.medium * 2
+                            : optionRow.implicitHeight + Tokens.padding.small * 2
 
                         color: "transparent"
                         radius: Tokens.rounding.extraSmall
@@ -158,8 +170,10 @@ MouseArea {
                             id: optionRow
                             visible: !menuEntry.isSep
                             anchors.fill: parent
-                            anchors.margins: Tokens.padding.medium
-                            spacing: Tokens.spacing.small
+                            anchors.margins: Tokens.padding.small
+                            anchors.leftMargin: Tokens.padding.medium
+                            anchors.rightMargin: menuEntry.hasClose ? Tokens.padding.extraSmall : Tokens.padding.medium
+                            spacing: Tokens.spacing.medium
 
                             MaterialIcon {
                                 Layout.alignment: Qt.AlignVCenter
@@ -181,7 +195,7 @@ MouseArea {
                                 visible: menuEntry.hasClose
                                 Layout.alignment: Qt.AlignVCenter
                                 Layout.preferredWidth: visible ? closeIcon.implicitWidth + Tokens.padding.small * 2 : 0
-                                Layout.preferredHeight: visible ? closeIcon.implicitHeight + Tokens.padding.small * 2 : 0
+                                Layout.preferredHeight: visible ? closeIcon.implicitHeight : 0
                                 radius: Tokens.rounding.small
                                 color: closeMa.containsMouse ? Qt.alpha(Colours.palette.m3error, 0.15) : "transparent"
 

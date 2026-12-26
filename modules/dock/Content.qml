@@ -310,10 +310,12 @@ Item {
         // Clamp menu X to dock bounds so it stays within the input region
         const dockLeft = root.mapToItem(contextMenu.parent, 0, 0).x;
         const dockRight = root.mapToItem(contextMenu.parent, root.width, 0).x;
-        const menuWidth = 260;
+        const menuWidth = 320;
         const clampedX = Math.max(dockLeft, Math.min(pos.x, dockRight - menuWidth));
 
-        contextMenu.open(clampedX, pos.y, items);
+        // Above the dock, not over it: blur only covers what is behind the shell, not the dock's own icons
+        const dockTop = root.mapToItem(contextMenu.parent, 0, 0).y;
+        contextMenu.open(clampedX, Math.min(pos.y, dockTop), items);
     }
 
     function openPinnedAppMenu(sourceItem: Item, mouseX: real, mouseY: real, appId: string, index: int): void {

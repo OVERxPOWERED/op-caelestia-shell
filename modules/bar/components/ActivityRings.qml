@@ -44,6 +44,8 @@ StyledRect {
     }
 
     Behavior on implicitHeight {
-        Anim {}
+        Anim {
+            type: Anim.FastSpatial
+        }
     }
 }

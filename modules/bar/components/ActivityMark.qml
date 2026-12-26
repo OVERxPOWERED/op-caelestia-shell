@@ -94,7 +94,7 @@ Column {
             property: "scale"
             from: 0.4
             to: 1
-            type: Anim.DefaultSpatial
+            type: Anim.FastSpatial
         }
     }
 

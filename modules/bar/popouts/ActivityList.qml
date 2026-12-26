@@ -74,6 +74,7 @@ ColumnLayout {
             }
 
             IconButton {
+                visible: row.kind !== "capture"
                 icon: row.terminal ? "arrow_outward" : row.ended ? (row.kind === "download" ? "folder_open" : "close") : row.kind === "recording" ? "stop" : row.kind === "focus" ? (FocusTimer.running ? "pause" : "play_arrow") : "folder_open"
                 type: row.activity?.kind === "ask" ? IconButton.Filled : IconButton.Tonal
                 onClicked: {

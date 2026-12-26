@@ -2,6 +2,7 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import Caelestia.Config
 import Caelestia.I18n
@@ -22,21 +23,31 @@ Singleton {
     id: root
 
     // Shorter commands never appear
-    readonly property int commandAfter: 10
-    // How long a finished activity stays
-    readonly property int linger: 8
+    readonly property int commandAfter: 2
+    // How long a finished activity stays, in seconds
+    readonly property real linger: 0.8
+    readonly property real lingerFailed: 2.5
 
     readonly property string commandDir: `${Quickshell.env("XDG_RUNTIME_DIR")}/caelestia-activity`
     readonly property string downloadDir: Quickshell.env("XDG_DOWNLOAD_DIR") || `${Paths.home}/Downloads`
 
     readonly property bool enabled: Features.liveActivities
     readonly property real now: enabled && busy ? Time.date.getTime() / 1000 : 0
-    readonly property bool busy: Recorder.running || FocusTimer.active || partials.entries.length > 0 || commands.entries.length > 0 || Object.keys(finished).length > 0
+    readonly property bool busy: Recorder.running || capture || FocusTimer.active || partials.entries.length > 0 || commands.entries.length > 0 || Object.keys(finished).length > 0
 
     // key -> { bytes, speed, first }
     property var sizes: ({})
     // key -> finished download, kept for `linger` seconds
     property var finished: ({})
+
+    // Command files whose program has taken over the terminal, such as an editor or Claude: nothing to wait for
+    property var fullscreen: ({})
+    // The same, but remembered after the program has ended
+    readonly property var tookOver: ({})
+    // Files of ended activities that are being deleted, so they can go before the disk has caught up
+    property var dismissed: ({})
+    // A recording made with wf-recorder, which the shell does not control: { start }
+    property var capture: null
 
     // Partial file -> full size, as far as the browser wrote it down
     property var totals: ({})
@@ -62,6 +73,16 @@ Singleton {
                 detail: duration(Recorder.elapsed),
                 label: duration(Recorder.elapsed),
                 paused: Recorder.paused,
+                tone: "error"
+            };
+
+        if (capture)
+            out.capture = {
+                kind: "open",
+                icon: "screen_record",
+                title: Tr.tr("Recording the screen"),
+                detail: Tr.tr("%1 with wf-recorder").arg(duration(now - capture.start)),
+                label: duration(now - capture.start),
                 tone: "error"
             };
 
@@ -102,6 +123,8 @@ Singleton {
                 out[key] = finished[key];
 
         for (const f of commands.entries) {
+            if (dismissed[f.path])
+                continue;
             if (f.name.startsWith("claude-")) {
                 const [session, pid, start, state, tool, project] = f.name.split(".");
                 const key = `claude:${session}`;
@@ -138,6 +161,8 @@ Singleton {
             const [pid, start, program, done, code] = f.name.split(".");
             if (!program)
                 continue;
+            if (done && tookOver[f.path.replace(/\.done\.\d+$/, "")])
+                continue;
             const age = now - Number(start);
             if (done)
                 out[`command:${pid}.${start}`] = {
@@ -149,7 +174,7 @@ Singleton {
                     pid: pid,
                     file: f.path
                 };
-            else if (age >= commandAfter)
+            else if (age >= commandAfter && fullscreen[f.path] === false)
                 out[`command:${pid}.${start}`] = {
                     kind: "unknown",
                     icon: "terminal",
@@ -213,8 +238,17 @@ Singleton {
     }
 
     function dismiss(key: string): void {
-        if (items[key]?.file) {
-            Quickshell.execDetached(["rm", "-f", "--", items[key].file]);
+        const file = items[key]?.file;
+        if (file) {
+            const live = commands.entries.map(e => e.path);
+            const next = {
+                [file]: true
+            };
+            for (const old in dismissed)
+                if (live.includes(old))
+                    next[old] = true;
+            dismissed = next;
+            Quickshell.execDetached(["rm", "-f", "--", file]);
         } else if (finished[key]) {
             const next = Object.assign({}, finished);
             delete next[key];
@@ -290,7 +324,80 @@ Singleton {
         interval: Recorder.running ? 1000 : 5000
         running: root.enabled
         repeat: true
-        onTriggered: Recorder.check()
+        onTriggered: {
+            Recorder.check();
+            captureProc.running = true;
+        }
+    }
+
+    // Hyprland says so when a program starts or stops filming the screen
+    Connections {
+        function onRawEvent(event: HyprlandEvent): void {
+            if (event.name === "screencast")
+                captureProc.running = true;
+        }
+
+        target: Hyprland
+        enabled: root.enabled
+    }
+
+    Process {
+        id: captureProc
+
+        command: ["sh", "-c", 'p=$(pidof -s wf-recorder) && ps -o etimes= -p "$p"']
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const age = text.trim();
+                if (!age)
+                    root.capture = null;
+                else if (!root.capture)
+                    root.capture = {
+                        start: Date.now() / 1000 - Number(age)
+                    };
+            }
+        }
+    }
+
+    // Programs that take over the terminal switch it to raw input. Builds and the like do not
+    Timer {
+        interval: 1000
+        running: root.enabled && commands.entries.some(e => /^\d+\.\d+\.[^.]+$/.test(e.name))
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: {
+            if (!rawProc.running)
+                rawProc.running = true;
+        }
+    }
+
+    Process {
+        id: rawProc
+
+        // Fish has raw input too while it is in front itself, just before and after a program: skip those moments
+        command: ["sh", "-c", `cd "$1" || exit; for f in [0-9]*; do
+            case $f in *.done.*|"[0-9]*") continue;; esac
+            tty=$(readlink "/proc/\${f%%.*}/fd/0") || continue
+            modes=$(stty -F "$tty" -a 2>/dev/null) || continue
+            read -r stat < "/proc/\${f%%.*}/stat" || continue
+            set -- \${stat##*) }
+            [ "$3" = "$6" ] && continue
+            case " $modes " in *" -icanon "*) echo "R $f";; *) echo "C $f";; esac; done`, "sh", root.commandDir]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const next = Object.assign({}, root.fullscreen);
+                for (const path in next)
+                    if (!commands.entries.some(e => e.path === path))
+                        delete next[path];
+                for (const line of text.trim().split("\n")) {
+                    if (!line)
+                        continue;
+                    const path = `${root.commandDir}/${line.slice(2)}`;
+                    next[path] = line[0] === "R";
+                    root.tookOver[path] = next[path];
+                }
+                root.fullscreen = next;
+            }
+        }
     }
 
     Timer {
@@ -298,7 +405,7 @@ Singleton {
 
         readonly property var due: ({})
 
-        interval: 1000
+        interval: 200
         running: root.keys.some(k => root.items[k].kind === "ended")
         repeat: true
         onTriggered: {
@@ -310,7 +417,7 @@ Singleton {
                 // The same Claude session can end several times, each with its own file
                 const id = item.file ?? key;
                 if (!due[id]) {
-                    due[id] = now + root.linger;
+                    due[id] = now + (item.tone === "error" ? root.lingerFailed : root.linger);
                 } else if (now >= due[id]) {
                     delete due[id];
                     root.dismiss(key);
@@ -403,6 +510,6 @@ Singleton {
         running: root.enabled && commands.entries.length > 0
         repeat: true
         triggeredOnStart: true
-        onTriggered: Quickshell.execDetached(["sh", "-c", 'cd "$1" || exit; for f in *; do [ -e "$f" ] || continue; case $f in *.done.*) ;; *) p=$f; case $f in claude-*) p=${f#*.};; esac; [ -d "/proc/${p%%.*}" ] || rm -f -- "$f";; esac; done', "sh", root.commandDir])
+        onTriggered: Quickshell.execDetached(["sh", "-c", 'cd "$1" || exit; for f in *; do [ -e "$f" ] || continue; case $f in *.done.*) ;; *) p=$f; case $f in claude-*) p=${f#*.};; esac; [ -d "/proc/${p%%.*}" ] || rm -f -- "$f";; esac; done; find . -name "*.done.*" -mmin +1 -delete', "sh", root.commandDir])
     }
 }

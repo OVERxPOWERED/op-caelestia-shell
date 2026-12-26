@@ -9,15 +9,22 @@ function __caelestia_activity_start --on-event fish_preexec
     set -l dir $XDG_RUNTIME_DIR/caelestia-activity
     test -d $dir; or return
 
-    set -l words (string split -n ' ' -- (string split -m1 \n -- $argv[1])[1])
-    while set -q words[1]; and string match -qr '^(sudo|doas|env|time|command|builtin|nohup|nice|and|or|not|-.*|\w+=.*)$' -- $words[1]
-        set -e words[1]
+    # "cd project && make" is about make: take the first program that can take a while
+    set -l name
+    for part in (string split -n \n -- (string replace -ra '&&|\|\|?|;|&' \n -- $argv[1]))
+        set -l words (string split -n ' ' -- $part)
+        while set -q words[1]; and string match -qr '^(sudo|doas|env|time|command|builtin|nohup|nice|and|or|not|-.*|\w+=.*)$' -- $words[1]
+            set -e words[1]
+        end
+        set -q words[1]; or continue
+        set name (string replace -ra '[^\w+-]' '' -- (path basename -- $words[1]))
+        test -n "$name"; or continue
+        contains -- $name cd pushd popd z set export echo printf test source mkdir clear true false; and continue
+        break
     end
-    set -q words[1]; or return
-    set -l name (string replace -ra '[^\w+-]' '' -- (path basename -- $words[1]))
     test -n "$name"; or return
 
-    # Programs you sit in rather than wait for
+    # Programs you sit in rather than wait for. The shell also notices the ones that take over the terminal
     contains -- $name vi vim nvim nano hx emacs micro less more man info ssh mosh tmux zellij screen fish bash zsh sh python python3 ipython node claude htop btop top watch tail journalctl fzf yazi ranger nnn lazygit tig gdb psql sqlite3 mysql mpv cava foot kitty; and return
 
     set -g __caelestia_activity $dir/$fish_pid.(date +%s).$name

@@ -7,16 +7,17 @@ in Nexus > Look & feel > Extras.
 | --- | --- | --- |
 | Known end | focus timer, downloads whose size is known | ring that fills, with the time or percentage below |
 | Unknown end | long commands, Claude working, other downloads | short arc that keeps going round |
-| Runs until you stop it | recording, stopwatch | pulsing dot with the time so far |
+| Runs until you stop it | recording (also with wf-recorder), stopwatch | pulsing dot with the time so far |
 | Needs you | Claude asks for permission or has a question | solid badge that stays; click it to go to the terminal |
-| Ended | finished or failed | tick or exclamation mark for a few seconds |
+| Ended | finished or failed | tick for a second, or an exclamation mark for a little longer |
 
 Downloads are found by their `.part` and `.crdownload` files. Only Zen and Firefox write down the full size, and
 only if the server sent it.
 
 ## Terminal commands (fish)
 
-Commands appear after 10 seconds. Copy the hook, then open a new terminal:
+Commands appear after 2 seconds, and get a tick at the end if they took 10 or more. Programs that take over the
+terminal, such as editors, never appear. Copy the hook, then open a new terminal:
 
 ```sh
 cp assets/fish/caelestia-activity.fish ~/.config/fish/conf.d/

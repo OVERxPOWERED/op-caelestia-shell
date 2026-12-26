@@ -118,7 +118,7 @@ StyledRect {
 
             Behavior on Layout.preferredHeight {
                 Anim {
-                    type: Anim.ExpressiveDefaultSpatial
+                    type: Anim.DefaultSpatial
                 }
             }
 

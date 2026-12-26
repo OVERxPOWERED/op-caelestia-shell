@@ -379,7 +379,7 @@ Searcher {
         recursive: true
         path: root._liveDirReady
         filter: FileSystemModel.Files
-        nameFilters: Images.validLiveExtensions.flatMap(ext => [`*.${ext}`, `*.${ext.toUpperCase()}`])
+        nameFilters: Images.validLiveExtensions.map(ext => `*.${ext}`).concat(Images.validLiveExtensions.map(ext => `*.${ext.toUpperCase()}`))
         onEntriesChanged: {
             for (const entry of entries) {
                 if (Images.isVideoByName(entry.path))

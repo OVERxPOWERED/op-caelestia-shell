@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 import Caelestia
 import Caelestia.Config
+import qs.components
 import qs.services
 import qs.utils
 
@@ -26,6 +27,15 @@ Singleton {
     // Moves that travel get the shell's springy spatial curve, fades the soft effects curve
     readonly property var spatialLeaves: ["windowsIn", "windowsMove", "workspaces", "specialWorkspace"]
     readonly property var effectLeaves: ["windowsOut", "fade", "layers"]
+
+    // The shell's own curves. Anim.qml sets its curves itself instead of using the config tokens,
+    // so read them from there or Hyprland would get a different motion than the panels
+    readonly property Anim spatial: Anim {
+        type: Anim.DefaultSpatial
+    }
+    readonly property Anim effects: Anim {
+        type: Anim.SlowEffects
+    }
 
     readonly property bool isDefault: !matchShell && Math.abs(speed - 1) < 0.001
 
@@ -53,8 +63,8 @@ Singleton {
         setSpeed(1);
     }
 
-    function points(curve: var): string {
-        const p = curve.bezierCurve;
+    function points(anim: Anim): string {
+        const p = anim.easing.bezierCurve;
         return `{ ${p[0]}, ${p[1]} }, { ${p[2]}, ${p[3]} }`;
     }
 
@@ -64,8 +74,8 @@ Singleton {
             return;
         const cmds = [];
         if (matchShell) {
-            cmds.push(`eval hl.curve("shellSpatial", { type = "bezier", points = { ${points(Tokens.anim.expressiveDefaultSpatial)} } })`);
-            cmds.push(`eval hl.curve("shellEffects", { type = "bezier", points = { ${points(Tokens.anim.expressiveDefaultEffects)} } })`);
+            cmds.push(`eval hl.curve("shellSpatial", { type = "bezier", points = { ${points(spatial)} } })`);
+            cmds.push(`eval hl.curve("shellEffects", { type = "bezier", points = { ${points(effects)} } })`);
         }
         for (const a of base) {
             let bezier = a.bezier;

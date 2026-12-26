@@ -445,8 +445,106 @@ def c_deps_optional():
                  items=_missing_items(missing))
 
 
+def _hypr_dir():
+    return Path(os.environ.get("HYPR_DIR", HOME / ".config/hypr"))
+
+
+def _hypr_code_lines():
+    """(file, line number, text) of the Hyprland config and the scripts it starts, without comment lines."""
+    root = _hypr_dir()
+    config = sorted([*root.glob("*.lua"), *root.glob("hyprland/*.lua")])
+    used = "".join(f.read_text(errors="replace") for f in config)
+    # Leftover scripts that nothing starts cannot break anything
+    scripts = [f for f in sorted(root.glob("scripts/*")) if f.is_file() and f.name in used]
+    for f in config + scripts:
+        try:
+            text = f.read_text()
+        except (OSError, UnicodeDecodeError):
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
+            if not line.lstrip().startswith(("#", "--", "//")):
+                yield f, n, line
+
+
+def c_hypr_config():
+    """Commands that fail without any message: old syntax under a Lua config, and keys for another shell copy."""
+    if not (_hypr_dir() / "hyprland.lua").exists():
+        return check("hyprConfig", "Hyprland shortcuts and scripts", "ok", "No Lua config, nothing to check")
+    stock_missing = not any((Path(d) / "quickshell/caelestia/shell.qml").exists()
+                            for d in (HOME / ".config", "/etc/xdg"))
+    mine = ROOT.name != "caelestia"
+    bad = []
+    for f, n, line in _hypr_code_lines():
+        where = f"{f.relative_to(_hypr_dir())}:{n}"
+        # Also inside --batch, where each keyword may sit on its own line
+        if re.search(r"\bhyprctl\b.*\bkeyword\b|^\s*[\"']?keyword\s+[\w:.\[$-]+", line):
+            bad.append(f"{where}: 'hyprctl keyword' does nothing with a Lua config, use 'hyprctl eval'")
+        elif (mine or stock_missing) and re.search(r"\b(qs|quickshell)\s+-c\s+caelestia\b(?!-)|\bcaelestia\s+shell\s+-d\b", line):
+            bad.append(f"{where}: controls the stock Caelestia shell, not {ROOT.name}")
+    if not bad:
+        return check("hyprConfig", "Hyprland shortcuts and scripts", "ok", "No commands that silently do nothing")
+    return check("hyprConfig", "Hyprland shortcuts and scripts", "warn",
+                 f"{len(bad)} command(s) that silently do nothing: " + "; ".join(bad[:4]),
+                 hint=f"Edit the listed files in {_hypr_dir()}")
+
+
+def c_qt_style():
+    """qt5ct/qt6ct fall back to a plain style without saying so when the chosen one is not installed."""
+    builtin = {"fusion", "windows", "qt5ct-style", "qt6ct-style", ""}
+    missing = []
+    for ver, plugins in (("5", "/usr/lib/qt/plugins/styles"), ("6", "/usr/lib/qt6/plugins/styles")):
+        conf = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / f"qt{ver}ct/qt{ver}ct.conf"
+        if not conf.exists():
+            continue
+        m = re.search(r"^style=(.*)$", conf.read_text(errors="replace"), re.M)
+        style = m.group(1).strip() if m else ""
+        stem = style.lower().removesuffix("-dark")
+        files = [f.name.lower() for f in Path(plugins).glob("*.so")]
+        if stem not in builtin and not any(stem in f for f in files):
+            missing.append(f"{style} (Qt {ver})")
+    if not missing:
+        return check("qtStyle", "Qt app style", "ok", "The chosen style is installed")
+    # Qt 5 apps are rare by now, and some styles no longer exist for it
+    return check("qtStyle", "Qt app style", "warn" if any("(Qt 6)" in m for m in missing) else "info",
+                 f"Not installed: {', '.join(missing)}, so Qt apps use a plain fallback look",
+                 hint="Install the style, or pick an installed one in qt6ct and qt5ct")
+
+
+def c_thumbnails():
+    """Thumbnailer plugins whose library is missing are skipped, so those files just show a generic icon."""
+    want = [("poppler", "PDF", "poppler-glib"), ("odf", "office document", "libgsf")]
+    missing = []
+    for name, kind, pkg in want:
+        so = Path(f"/usr/lib/tumbler-1/plugins/tumbler-{name}-thumbnailer.so")
+        if so.exists() and "not found" in run("ldd", str(so))[1]:
+            missing.append((kind, pkg))
+    if not missing:
+        return check("thumbnails", "File previews", "ok", "PDF and office previews can load")
+    return check("thumbnails", "File previews", "info",
+                 f"No previews for {' and '.join(k for k, _ in missing)} files",
+                 hint=f"sudo pacman -S {' '.join(p for _, p in missing)}")
+
+
+def c_calendar():
+    """The dashboard keeps showing cached events, so a sync that stopped is easy to miss."""
+    tokens = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "caelestia/calendar/tokens.json"
+    events = Path(os.environ.get("XDG_CACHE_HOME", HOME / ".cache")) / "caelestia/calendar/events.json"
+    if not tokens.exists():
+        return check("calendar", "Google Calendar", "ok", "Not connected")
+    try:
+        last = json.loads(events.read_text()).get("lastSyncEpoch", 0)
+    except (OSError, ValueError):
+        last = 0
+    if time.time() - last < 3 * 86400:
+        return check("calendar", "Google Calendar", "ok", "Up to date")
+    return check("calendar", "Google Calendar", "warn",
+                 f"Last synced on {time.strftime('%-d %B', time.localtime(last))}, so newer events are missing" if last else "Never synced",
+                 hint="Sign in again in Settings > Services > Google Calendar")
+
+
 CHECKS = [c_deps_core, c_deps_optional, c_network, c_bluetooth, c_rfkill, c_btagent, c_shell_copies,
-          c_wifi_dupes, c_polkit, c_portal, c_audio, c_monitors, c_crashes, c_plugin, c_disk]
+          c_wifi_dupes, c_polkit, c_portal, c_audio, c_monitors, c_crashes, c_plugin, c_disk,
+          c_hypr_config, c_qt_style, c_thumbnails, c_calendar]
 
 
 # ---------------------------------------------------------------- fixes
@@ -513,7 +611,7 @@ FIXES = {"rfkill": f_rfkill, "btagent": f_btagent, "forget": f_forget, "keep": f
 
 
 # Left out of background runs: they only matter when you are looking, and they cost the most
-NOT_WATCHED = {c_wifi_dupes, c_plugin, c_deps_optional}
+NOT_WATCHED = {c_wifi_dupes, c_plugin, c_deps_optional, c_hypr_config, c_qt_style, c_thumbnails}
 DEPS_CHECKS = [c_deps_core, c_deps_optional, c_polkit, c_portal, c_monitors]
 
 

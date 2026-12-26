@@ -30,6 +30,7 @@ Searcher {
         themeDirs.path = root.themesDir;
         userThemeDirs.path = "";
         userThemeDirs.path = root.userThemesDir;
+        Paths.refreshProfilePic();
     }
 
     list: [...userThemes.instances, ...themes.instances]

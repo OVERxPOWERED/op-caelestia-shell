@@ -1,5 +1,6 @@
 #pragma once
 
+#include <qdir.h>
 #include <qfileinfo.h>
 #include <qstandardpaths.h>
 #include <qstring.h>
@@ -34,6 +35,7 @@ class UserPaths : public settings::ObjectNode {
     Q_PROPERTY(QString lockGif READ lockGif NOTIFY assetsChanged)
     Q_PROPERTY(QString notifBg READ notifBg NOTIFY assetsChanged)
     Q_PROPERTY(QString defaultWall READ defaultWall NOTIFY assetsChanged)
+    Q_PROPERTY(QString profilePic READ profilePic NOTIFY assetsChanged)
 
 public:
     explicit UserPaths(UserPaths* fallback = nullptr, QObject* parent = nullptr, bool globalOnly = false)
@@ -59,6 +61,25 @@ public:
     }
     [[nodiscard]] QString defaultWall() const {
         return themeAsset(u"wallpaper.jpg"_s);
+    }
+    [[nodiscard]] QString profilePic() const {
+        const auto& theme = m_themeName.isEmpty() ? u"Nebula"_s : m_themeName;
+        const auto base = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+            + u"/op-caelestia/themes/"_s + theme + u"/"_s;
+        for (const auto& ext : { u"png"_s, u"jpg"_s, u"jpeg"_s, u"webp"_s }) {
+            const auto path = base + u"profile."_s + ext;
+            if (QFileInfo::exists(path))
+                return path;
+        }
+        const QDir dir(base);
+        if (dir.exists()) {
+            const auto matches = dir.entryList(
+                { u"*-profile.png"_s, u"*-profile.jpg"_s, u"*-profile.jpeg"_s, u"*-profile.webp"_s },
+                QDir::Files);
+            if (!matches.isEmpty())
+                return base + matches.first();
+        }
+        return {};
     }
 
 signals:

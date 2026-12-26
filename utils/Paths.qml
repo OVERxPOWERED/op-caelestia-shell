@@ -2,6 +2,7 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Caelestia
 import Caelestia.Config
 
@@ -27,6 +28,36 @@ Singleton {
     readonly property string recsdir: Quickshell.env("CAELESTIA_RECORDINGS_DIR") || `${videos}/Recordings`
     readonly property string libdir: Quickshell.env("CAELESTIA_LIB_DIR") || "/usr/lib/caelestia"
 
+    property int profileRevision: 0
+    // Name of the theme the user picked a profile picture in
+    property string profilePickedIn
+    readonly property string profilePic: {
+        void profileRevision;
+        const theme = GlobalConfig.paths.themeName || "Nebula";
+        // Picked by hand while this theme was on: that beats the picture the theme brings
+        if (profilePickedIn === theme && CUtils.fileExists(`${home}/.face`))
+            return `${home}/.face`;
+        if (GlobalConfig.paths.profilePic)
+            return GlobalConfig.paths.profilePic;
+        for (const ext of ["png", "jpg", "jpeg", "webp"]) {
+            const bundled = Quickshell.shellPath(`assets/themes/${theme}/profile.${ext}`);
+            if (CUtils.fileExists(bundled))
+                return bundled;
+        }
+        return `${home}/.face`;
+    }
+
+    function refreshProfilePic(): void {
+        profileRevision++;
+    }
+
+    // Call after the user has put a new picture at ~/.face
+    function profilePicked(): void {
+        profilePickedIn = GlobalConfig.paths.themeName || "Nebula";
+        profileChoice.setText(profilePickedIn);
+        refreshProfilePic();
+    }
+
     function toLocalFile(path: url): string {
         if (!path)
             return "";
@@ -47,5 +78,13 @@ Singleton {
 
     function shortenHome(path: string): string {
         return path ? path.replace(home, "~") : "";
+    }
+
+    FileView {
+        id: profileChoice
+
+        path: `${root.state}/profile-choice.txt`
+        printErrors: false
+        onLoaded: root.profilePickedIn = text().trim()
     }
 }

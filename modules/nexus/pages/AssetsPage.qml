@@ -33,6 +33,7 @@ PageBase {
             label: Tr.tr("Profile picture")
             subtext: Tr.tr("Shown on the dashboard and the lock screen")
             targetPath: `${Paths.home}/.face`
+            onRevisionChanged: Paths.profilePicked()
             fallbackIcon: "person"
         }
 

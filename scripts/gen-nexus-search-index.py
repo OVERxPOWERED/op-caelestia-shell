@@ -36,7 +36,8 @@ ROW_TYPES = {
 }
 
 # Sub-pages that only make sense with state chosen elsewhere (a selected
-# device, network, app, ...), so they cannot be opened from search.
+# device, network, app, ...), so they cannot be opened from search,
+# and pages that are still empty.
 SKIP_SUBPAGES = {
     "AppInfo",
     "BtDeviceInfo",
@@ -44,6 +45,7 @@ SKIP_SUBPAGES = {
     "NetworkDetailPage",
     "EthernetDetailPage",
     "WallpaperCategory",
+    "ColourSelect",
 }
 
 TR_CALL = re.compile(r'(Tr\.trCtx|Tr\.tr|qsTr)\(\s*"((?:[^"\\]|\\.)*)"\s*(?:,\s*"((?:[^"\\]|\\.)*)"\s*)?\)')

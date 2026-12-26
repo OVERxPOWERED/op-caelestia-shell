@@ -13,7 +13,6 @@ QtObject {
         { kind: "row", page: 0, sub: 0, label: Tr.tr("Transparency"), subtext: "", section: "", subTitle: Tr.tr("Wallpaper & style"), kw: ["blur", "glass", "opacity", "translucent"] },
         { kind: "row", page: 0, sub: 0, label: Tr.tr("Dark theme"), subtext: "", section: "", subTitle: Tr.tr("Wallpaper & style"), kw: ["dark", "dark mode", "light mode", "night mode"] },
         { kind: "page", page: 0, sub: 1, label: Tr.tr("Wallpapers"), subtext: "", section: "", subTitle: Tr.tr("Wallpapers"), kw: [] },
-        { kind: "page", page: 0, sub: 3, label: Tr.tr("Colours"), subtext: "", section: "", subTitle: Tr.tr("Colours"), kw: [] },
         { kind: "page", page: 0, sub: 4, label: qsTr("Themes"), subtext: "", section: "", subTitle: qsTr("Themes"), kw: [] },
         { kind: "row", page: 0, sub: 4, label: qsTr("Wallpapers folder"), subtext: qsTr("Directory used for static wallpapers and random switcher"), section: qsTr("Wallpaper directory"), subTitle: qsTr("Themes"), kw: [] },
         { kind: "row", page: 0, sub: 4, label: qsTr("Live wallpapers folder"), subtext: qsTr("Directory used for live wallpapers (videos and GIFs)"), section: qsTr("Wallpaper directory"), subTitle: qsTr("Themes"), kw: [] },

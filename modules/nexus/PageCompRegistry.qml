@@ -36,6 +36,7 @@ QtObject {
                 Component {
                     WallpaperCategory {}
                 }
+                // Still empty, so nothing links to it. It keeps the numbers of the pages below
                 Component {
                     ColourSelect {}
                 }

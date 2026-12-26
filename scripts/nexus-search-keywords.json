@@ -118,7 +118,10 @@
       "temperature",
       "time format",
       "24 hour",
-      "translation"
+      "translation",
+      "city",
+      "location",
+      "forecast"
     ],
     "About": [
       "system information",

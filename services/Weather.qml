@@ -89,6 +89,54 @@ Singleton {
         }
     }
 
+    /** Use a place the user picked. The name is kept, as looking up the coordinates may give another one. */
+    function setLocation(name: string, latitude: real, longitude: real): void {
+        const coords = `${latitude},${longitude}`;
+        cacheCity(coords, name);
+        if (GlobalConfig.services.weatherLocation === coords)
+            return;
+        cc = undefined;
+        GlobalConfig.services.weatherLocation = coords;
+    }
+
+    /** Go back to finding the place from the internet address. */
+    function useAutomaticLocation(): void {
+        // Without a place, reload does not wait for the last lookup to get old
+        loc = "";
+        city = "";
+        cc = undefined;
+        if (GlobalConfig.services.weatherLocation)
+            GlobalConfig.services.weatherLocation = "";
+        else
+            reload();
+    }
+
+    /** Calls back with a list of `{ name, area, latitude, longitude }`, or null if the search failed. */
+    function searchPlaces(query: string, callback: var): void {
+        const lang = Qt.locale().name.split("_")[0] || "en";
+        const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=6&language=${lang}&format=json`;
+
+        Requests.get(url, text => {
+            let results;
+            try {
+                results = JSON.parse(text).results ?? [];
+            } catch (error) {
+                console.warn(lc, `Failed to parse geocoding response: ${error}`);
+                callback(null);
+                return;
+            }
+            callback(results.map(r => ({
+                        name: r.name,
+                        area: [r.admin2, r.admin1, r.country].filter((a, i, all) => a && a !== r.name && all.indexOf(a) === i).join(", "),
+                        latitude: r.latitude,
+                        longitude: r.longitude
+                    })));
+        }, error => {
+            console.warn(lc, `Place search failed: ${error}`);
+            callback(null);
+        });
+    }
+
     function recordIpApiRateLimit(metadata: var): bool {
         const remainingHeader = metadata?.headers?.["x-rl"];
         const exhausted = remainingHeader !== undefined && Number(remainingHeader) === 0;
@@ -184,6 +232,10 @@ Singleton {
         };
 
         Requests.get(nominatimUrl, text => {
+            // The place changed in the meantime
+            if (loc !== coords)
+                return;
+
             let geo;
             try {
                 geo = JSON.parse(text).features?.[0]?.properties.geocoding;
@@ -206,7 +258,8 @@ Singleton {
             city = Tr.trCtx("Unknown city", "weather location unavailable");
         }, error => {
             console.warn(lc, `Nominatim request failed: ${error}`);
-            city = Tr.trCtx("Unknown city", "weather location unavailable");
+            if (loc === coords)
+                city = Tr.trCtx("Unknown city", "weather location unavailable");
         }, nominatimHeaders);
     }
 
@@ -222,13 +275,16 @@ Singleton {
                 console.warn(lc, `Failed to parse geocoding response: ${e}`);
                 return;
             }
+            if (GlobalConfig.services.weatherLocation !== cityName)
+                return;
             if (json && json.results && json.results.length > 0) {
                 const result = json.results[0];
                 loc = result.latitude + "," + result.longitude;
                 city = fixCityName(result.name);
             } else {
+                console.warn(lc, "The configured location was not found");
                 loc = "";
-                reload();
+                city = Tr.trCtx("Unknown city", "weather location unavailable");
             }
         });
     }
@@ -239,6 +295,10 @@ Singleton {
             return;
 
         Requests.get(url, text => {
+            // The place changed in the meantime
+            if (url !== getWeatherUrl())
+                return;
+
             let json;
             try {
                 json = JSON.parse(text);

@@ -403,6 +403,7 @@ QtObject {
         { kind: "row", page: 18, sub: 1, label: Tr.tr("Sync interval"), subtext: Tr.tr("How often events are refreshed (minutes)"), section: Tr.tr("Sync settings"), subTitle: Tr.tr("Google Calendar"), kw: [] },
         { kind: "page", page: 19, sub: 0, label: Tr.tr("Language & region"), subtext: Tr.tr("UI language, weather location, display units"), section: "", subTitle: "", kw: [] },
         { kind: "row", page: 19, sub: 0, label: Tr.tr("UI language"), subtext: Tr.tr("The language used in the shell UI"), section: Tr.tr("Language"), subTitle: Tr.tr("Language & region"), kw: [] },
+        { kind: "row", page: 19, sub: 0, label: Tr.tr("Weather location"), subtext: "", section: Tr.tr("Weather"), subTitle: Tr.tr("Language & region"), kw: [] },
         { kind: "row", page: 19, sub: 0, label: Tr.tr("Temperature"), subtext: Tr.tr("Units for weather temperatures"), section: Tr.tr("Units"), subTitle: Tr.tr("Language & region"), kw: [] },
         { kind: "row", page: 19, sub: 0, label: Tr.tr("System temperatures"), subtext: Tr.tr("Units for CPU and GPU temperatures"), section: Tr.tr("Units"), subTitle: Tr.tr("Language & region"), kw: [] },
         { kind: "row", page: 19, sub: 0, label: Tr.tr("Data sizes"), subtext: Tr.tr("Units for data sizes and network speeds"), section: Tr.tr("Units"), subTitle: Tr.tr("Language & region"), kw: [] },
@@ -460,7 +461,7 @@ QtObject {
         [],
         ["face", "fingerprint", "password", "pattern", "security", "unlock"],
         ["calendar", "lyrics", "notifications", "poll", "weather"],
-        ["24 hour", "celsius", "fahrenheit", "locale", "temperature", "time format", "translation", "units"],
+        ["24 hour", "celsius", "city", "fahrenheit", "forecast", "locale", "location", "temperature", "time format", "translation", "units"],
         [],
         ["credits", "distro", "hostname", "kernel", "system information", "version"],
     ]

@@ -16,7 +16,10 @@ Item {
 
     readonly property bool shouldBeActive: screenState.overview
     readonly property real actualWidth: content.implicitWidth + Tokens.padding.large * 2
-    property real offsetScale: shouldBeActive ? 0 : 1
+    readonly property real drag: screenState.overviewDrag
+    property real offsetScale: drag >= 0 ? 1 - drag : (shouldBeActive ? 0 : 1)
+    // Opened by a swipe, so the content was already on screen when the overview became active
+    property bool openedBySwipe: false
 
     visible: offsetScale < 1
     clip: offsetScale > 0.01
@@ -25,11 +28,27 @@ Item {
     opacity: 1 - offsetScale
 
     onShouldBeActiveChanged: {
-        if (shouldBeActive)
+        if (shouldBeActive && !openedBySwipe)
             OverviewState.reset();
+        else if (!shouldBeActive)
+            openedBySwipe = false;
+    }
+
+    Connections {
+        function onOverviewDraggingChanged(): void {
+            if (root.shouldBeActive)
+                return;
+            root.openedBySwipe = root.screenState.overviewDragging;
+            if (root.openedBySwipe)
+                OverviewState.reset();
+        }
+
+        target: root.screenState
     }
 
     Behavior on offsetScale {
+        enabled: !root.screenState.overviewDragging
+
         Anim {}
     }
 
@@ -53,7 +72,7 @@ Item {
 
     BlurWave {
         target: content
-        active: root.shouldBeActive
+        active: root.shouldBeActive && !root.openedBySwipe
         direction: "leftToRight"
         waveHeight: 0.45
         blurLayers: 4

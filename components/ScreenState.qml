@@ -21,6 +21,10 @@ PersistentProperties {
     property bool launcherAiMode: false
     property bool _bulkUpdating: false
 
+    // Overview swipe: how open the overview is while fingers drag it (0 to 1), or -1 when they do not
+    property bool overviewDragging: false
+    property real overviewDrag: -1
+
     // Dashboard state
     property int dashboardTab
     property date dashboardDate: new Date()

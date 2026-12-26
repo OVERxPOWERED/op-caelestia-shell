@@ -46,6 +46,54 @@ ColumnLayout {
         }
     }
 
+    // Active pairing prompt indicator
+    StyledRect {
+        Layout.fillWidth: true
+        Layout.rightMargin: Tokens.padding.extraSmall
+        visible: BtAgent.active
+        implicitHeight: pairingBannerRow.implicitHeight + Tokens.padding.small * 2
+        radius: Tokens.rounding.medium
+        color: Colours.palette.m3primaryContainer
+
+        RowLayout {
+            id: pairingBannerRow
+
+            anchors.fill: parent
+            anchors.margins: Tokens.padding.small
+            anchors.leftMargin: Tokens.padding.medium
+            anchors.rightMargin: Tokens.padding.medium
+            spacing: Tokens.spacing.small
+
+            MaterialIcon {
+                text: "bluetooth_searching"
+                color: Colours.palette.m3onPrimaryContainer
+            }
+
+            StyledText {
+                Layout.fillWidth: true
+                text: {
+                    switch (BtAgent.requestType) {
+                    case "confirmation":
+                        return Tr.tr("Confirm pairing with %1").arg(BtAgent.deviceName);
+                    case "passkey":
+                        return Tr.tr("Enter passkey for %1").arg(BtAgent.deviceName);
+                    case "pin":
+                        return Tr.tr("Enter PIN for %1").arg(BtAgent.deviceName);
+                    case "display":
+                        return Tr.tr("Enter passkey on %1").arg(BtAgent.deviceName);
+                    case "authorization":
+                        return Tr.tr("%1 wants to pair").arg(BtAgent.deviceName);
+                    default:
+                        return Tr.tr("Pairing with %1…").arg(BtAgent.deviceName);
+                    }
+                }
+                color: Colours.palette.m3onPrimaryContainer
+                font: Tokens.font.label.medium
+                elide: Text.ElideRight
+            }
+        }
+    }
+
     StyledText {
         Layout.topMargin: Tokens.spacing.small
         Layout.rightMargin: Tokens.padding.extraSmall
@@ -63,14 +111,24 @@ ColumnLayout {
 
     Repeater {
         model: ScriptModel {
-            values: [...Bluetooth.devices.values].sort((a, b) => (b.connected - a.connected) || (b.paired - a.paired) || a.name.localeCompare(b.name)).slice(0, 5) // qmllint disable unresolved-type
+            values: [...Bluetooth.devices.values].sort((a, b) => (b.pairing - a.pairing) || (b.connected - a.connected) || (b.paired - a.paired) || a.name.localeCompare(b.name)).slice(0, 5) // qmllint disable unresolved-type
         }
 
         RowLayout {
             id: device
 
             required property BluetoothDevice modelData
-            readonly property bool loading: modelData.state === BluetoothDeviceState.Connecting || modelData.state === BluetoothDeviceState.Disconnecting // qmllint disable unresolved-type
+            readonly property bool isPaired: modelData.bonded || modelData.paired
+            readonly property bool loading: modelData.pairing || modelData.state === BluetoothDeviceState.Connecting || modelData.state === BluetoothDeviceState.Disconnecting // qmllint disable unresolved-type
+
+            function activate(): void {
+                if (loading)
+                    return;
+                if (!isPaired)
+                    modelData.pair();
+                else
+                    modelData.connected = !modelData.connected;
+            }
 
             Layout.fillWidth: true
             Layout.rightMargin: Tokens.padding.extraSmall
@@ -94,22 +152,54 @@ ColumnLayout {
                 Anim {}
             }
 
-            MaterialIcon {
-                text: Icons.getBluetoothIcon(device.modelData.icon)
-            }
-
-            StyledText {
-                Layout.leftMargin: Tokens.spacing.extraSmall
-                Layout.rightMargin: Tokens.spacing.extraSmall
+            Item {
                 Layout.fillWidth: true
-                text: device.modelData.name
-                elide: Text.ElideRight
-            }
+                implicitHeight: Math.max(connectBtn.implicitHeight, infoRow.implicitHeight + Tokens.padding.extraSmall)
 
-            MaterialIcon {
-                visible: device.modelData.state === BluetoothDeviceState.Connected  // qmllint disable unresolved-type
-                text: device.modelData.batteryAvailable ? Icons.getBatteryIcon(device.modelData.battery) : "battery_alert"
-                color: device.modelData.batteryAvailable && device.modelData.battery < 0.2 ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
+                StateLayer {
+                    radius: Tokens.rounding.medium
+                    disabled: device.loading
+                    onClicked: device.activate()
+                }
+
+                RowLayout {
+                    id: infoRow
+
+                    anchors.fill: parent
+                    anchors.leftMargin: Tokens.spacing.extraSmall
+                    anchors.rightMargin: Tokens.spacing.extraSmall
+                    spacing: Tokens.spacing.small
+
+                    MaterialIcon {
+                        text: Icons.getBluetoothIcon(device.modelData.icon)
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: device.modelData.name || Tr.tr("Unknown device")
+                            elide: Text.ElideRight
+                        }
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            visible: device.modelData.pairing || !device.isPaired
+                            text: device.modelData.pairing ? Tr.tr("Pairing…") : Tr.tr("Click to pair")
+                            color: Colours.palette.m3outline
+                            font: Tokens.font.label.small
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    MaterialIcon {
+                        visible: device.modelData.state === BluetoothDeviceState.Connected // qmllint disable unresolved-type
+                        text: device.modelData.batteryAvailable ? Icons.getBatteryIcon(device.modelData.battery) : "battery_alert"
+                        color: device.modelData.batteryAvailable && device.modelData.battery < 0.2 ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
+                    }
+                }
             }
 
             StyledRect {
@@ -129,7 +219,7 @@ ColumnLayout {
                 StateLayer {
                     color: device.modelData.state === BluetoothDeviceState.Connected ? Colours.palette.m3onPrimary : Colours.palette.m3onSurface // qmllint disable unresolved-type
                     disabled: device.loading
-                    onClicked: device.modelData.connected = !device.modelData.connected
+                    onClicked: device.activate()
                 }
 
                 MaterialIcon {
@@ -137,7 +227,7 @@ ColumnLayout {
 
                     anchors.centerIn: parent
                     animate: true
-                    text: device.modelData.connected ? "link_off" : "link"
+                    text: device.modelData.connected ? "link_off" : (device.isPaired ? "link" : "add")
                     color: device.modelData.state === BluetoothDeviceState.Connected ? Colours.palette.m3onPrimary : Colours.palette.m3onSurface // qmllint disable unresolved-type
 
                     opacity: device.loading ? 0 : 1

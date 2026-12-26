@@ -190,12 +190,5 @@ PageBase {
                 }
             }
         }
-
-        // Pairing dialog overlay — appears when the agent receives a pairing request
-        BluetoothPairingDialog {
-            parent: root.flickable
-            anchors.fill: parent
-            z: 99
-        }
     }
 }

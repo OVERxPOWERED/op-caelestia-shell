@@ -9,6 +9,7 @@ import "modules/drawers"
 import "modules/background"
 import "modules/areapicker"
 import "modules/displays"
+import "modules/bluetooth"
 import "modules/overview"
 import "modules/quicknote"
 import "modules/clipboard"
@@ -39,6 +40,9 @@ ShellRoot {
     DisplayConfirm {}
     DisplayChooser {}
     DisplayProfileAsk {}
+    BluetoothPairingOverlay {
+        suppressed: lock.lock.locked
+    }
     Overview {}
     QuickNote {}
     Clipboard {}

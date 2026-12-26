@@ -334,22 +334,34 @@ Singleton {
         const desc = (node.description || "").toLowerCase();
         const name = (node.name || "").toLowerCase();
         const props = node.properties || {};
+        const bluezAddr = (props["api.bluez5.address"] || "").toLowerCase();
         const isBluetooth = props["device.api"] === "bluez5" || props["device.bus"] === "bluetooth" || name.startsWith("bluez_output.") || name.startsWith("bluez_input.") || desc.includes("bluetooth");
         if (!isBluetooth)
             return true;
 
         const btDevices = Bluetooth.devices?.values ?? [];
-        const match = btDevices.find(d => {
+        // Match by MAC address first so dual-mode (BR/EDR + BLE) devices sharing
+        // a name do not let a disconnected BLE entry shadow the audio endpoint.
+        const addrMatches = btDevices.filter(d => {
             if (!d)
                 return false;
-            const dAddrUnderscore = (d.address || "").toLowerCase().replace(/:/g, "_");
             const dAddrColon = (d.address || "").toLowerCase();
-            const dName = (d.name || "").toLowerCase();
-            return (dAddrUnderscore !== "" && name.includes(dAddrUnderscore))
-                || (dAddrColon !== "" && name.includes(dAddrColon))
-                || (dName !== "" && desc.includes(dName));
+            if (dAddrColon === "")
+                return false;
+            const dAddrUnderscore = dAddrColon.replace(/:/g, "_");
+            return (bluezAddr !== "" && bluezAddr === dAddrColon)
+                || name.includes(dAddrUnderscore)
+                || name.includes(dAddrColon);
         });
-        return !!match && (match.paired || match.bonded) && match.connected;
+        if (addrMatches.length > 0)
+            return addrMatches.some(d => (d.paired || d.bonded) && d.connected);
+
+        return btDevices.some(d => {
+            if (!d || !(d.paired || d.bonded) || !d.connected)
+                return false;
+            const dName = (d.name || "").toLowerCase();
+            return dName !== "" && desc.includes(dName);
+        });
     }
 
     function isNodeConnectedByRoute(node: PwNode): bool {
@@ -498,6 +510,31 @@ Singleton {
         }
 
         target: Bluetooth.devices
+    }
+
+    Instantiator {
+        model: Bluetooth.devices
+
+        delegate: Connections {
+            required property BluetoothDevice modelData // qmllint disable unresolved-type
+
+            function onBondedChanged(): void {
+                root.refreshNodes();
+                pwDumpDebounce.restart();
+            }
+
+            function onConnectedChanged(): void {
+                root.refreshNodes();
+                pwDumpDebounce.restart();
+            }
+
+            function onPairedChanged(): void {
+                root.refreshNodes();
+                pwDumpDebounce.restart();
+            }
+
+            target: modelData
+        }
     }
 
     // Always track the current defaults so volume/mute bind even if the lists

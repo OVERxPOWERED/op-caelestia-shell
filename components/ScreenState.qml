@@ -16,6 +16,9 @@ PersistentProperties {
     property bool quicknote
     property bool clipboard
 
+    // The bar is always in view here: not hidden, set to appear on hover or behind a full screen window
+    property bool barFixed
+
     property var launcherPickCallback: undefined
     property string launcherInitialSearch: ""
     property bool launcherAiMode: false

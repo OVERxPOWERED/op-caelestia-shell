@@ -75,7 +75,7 @@ Scope {
             color: "transparent"
 
             mask: {
-                if (!VoiceTyping.active)
+                if (!content.shown)
                     return emptyMask;
                 if (content.isDragging || content.isPressed)
                     return fullscreenMask;
@@ -110,6 +110,7 @@ Scope {
             VoicePillContent {
                 id: content
 
+                shown: VoiceTyping.active && !(VoiceTyping.barAllowed && ShellState.forScreen(scope.modelData)?.barFixed)
                 parentWidth: win.width
                 parentHeight: win.height
             }

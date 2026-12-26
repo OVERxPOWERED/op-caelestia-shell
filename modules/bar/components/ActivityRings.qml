@@ -25,7 +25,8 @@ StyledRect {
     Column {
         id: rings
 
-        readonly property real ringSize: root.implicitWidth * 0.76
+        // Even, so that its middle is on the same pixel as the middle of the group
+        readonly property real ringSize: Math.round((root.implicitWidth * 0.76 - root.implicitWidth % 2) / 2) * 2 + root.implicitWidth % 2
 
         anchors.horizontalCenter: parent.horizontalCenter
         y: Math.round((root.implicitWidth - ringSize) / 2)

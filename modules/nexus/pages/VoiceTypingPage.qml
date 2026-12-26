@@ -63,13 +63,28 @@ PageBase {
             value: "Super + Shift + V"
         }
 
+        ToggleRow {
+            id: barRow
+
+            text: Tr.tr("Show in the bar")
+            subtext: Features.liveActivities ? Tr.tr("The pill then only appears when the bar is out of view, as in full screen") : Tr.tr("Needs live activities, in Look & Feel")
+            disabled: !Features.liveActivities
+            onToggled: VoiceTyping.setPreferBar(barRow.checked)
+
+            Binding {
+                target: barRow
+                property: "checked"
+                value: VoiceTyping.preferBar
+            }
+        }
+
         RowButton {
             last: true
             icon: VoiceTyping.active ? "stop" : "mic"
             text: VoiceTyping.active ? Tr.tr("Stop voice typing") : Tr.tr("Start voice typing")
             subtext: VoiceTyping.active
-                ? Tr.tr("Click to stop recording and close the floating pill")
-                : Tr.tr("Click to summon the pill and dictate into the focused window")
+                ? Tr.tr("Click to stop without typing anything")
+                : Tr.tr("Click to dictate into the focused window")
             onClicked: VoiceTyping.active ? VoiceTyping.cancel() : VoiceTyping.start()
         }
 

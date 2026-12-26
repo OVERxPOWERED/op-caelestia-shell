@@ -72,6 +72,12 @@ Item {
         }
     ]
 
+    Binding {
+        target: root.screenState
+        property: "barFixed"
+        value: !root.fullscreen && !root.disabled && Config.bar.persistent
+    }
+
     Loader {
         id: content
 

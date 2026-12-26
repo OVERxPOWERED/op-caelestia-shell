@@ -11,8 +11,8 @@ import qs.components.misc
 import qs.services
 import qs.utils
 
-// Things in progress that the bar shows: downloads, screen recordings, the focus timer, long
-// terminal commands and coding agents. docs/activities.md describes the kinds and the setup.
+// Things in progress that the bar shows: voice typing, downloads, screen recordings, the focus timer,
+// long terminal commands and coding agents. docs/activities.md describes the kinds and the setup.
 //
 // Commands come from assets/fish/caelestia-activity.fish, which only creates and renames empty files:
 //   <pid>.<start time>.<program>             while it runs
@@ -38,7 +38,7 @@ Singleton {
 
     readonly property bool enabled: Features.liveActivities
     readonly property real now: enabled && busy ? Time.date.getTime() / 1000 : 0
-    readonly property bool busy: Recorder.running || capture || FocusTimer.active || partials.entries.length > 0 || commands.entries.length > 0 || Object.keys(finished).length > 0
+    readonly property bool busy: VoiceTyping.inBar || Recorder.running || capture || FocusTimer.active || partials.entries.length > 0 || commands.entries.length > 0 || Object.keys(finished).length > 0
 
     // key -> { bytes, speed, first }
     property var sizes: ({})
@@ -63,6 +63,7 @@ Singleton {
     //   unknown  works towards an end nobody knows
     //   open     runs until the user stops it: label is the time so far
     //   ask      waits for the user
+    //   voice    voice typing, which draws its own levels
     //   ended    finished or failed, goes away by itself
     readonly property var items: {
         const asks = {};
@@ -70,10 +71,19 @@ Singleton {
         if (!enabled)
             return out;
 
+        if (VoiceTyping.inBar)
+            out.voice = {
+                kind: VoiceTyping.isDone ? "ended" : VoiceTyping.isTranscribing ? "unknown" : "voice",
+                icon: VoiceTyping.isDone ? "check" : "mic",
+                title: VoiceTyping.statusText,
+                detail: VoiceTyping.transcriptionPreview ? VoiceTyping.previewTranscript : "",
+                paused: VoiceTyping.isPaused
+            };
+
         if (Recorder.running)
             out.recording = {
                 kind: "open",
-                icon: "screen_record",
+                icon: "videocam",
                 title: Recorder.paused ? Tr.tr("Recording paused") : Tr.tr("Recording the screen"),
                 detail: duration(Recorder.elapsed),
                 label: duration(Recorder.elapsed),
@@ -84,7 +94,7 @@ Singleton {
         if (capture)
             out.capture = {
                 kind: "open",
-                icon: "screen_record",
+                icon: "videocam",
                 title: Tr.tr("Recording the screen"),
                 detail: Tr.tr("%1 with wf-recorder").arg(duration(now - capture.start)),
                 label: duration(now - capture.start),
@@ -198,9 +208,10 @@ Singleton {
     // Not from the theme, where red and green can be any colour
     readonly property color askColour: Colours.light ? "#9a5200" : "#ffb74d"
     readonly property color errorColour: Colours.light ? "#ba1a1a" : "#ff8a80"
+    readonly property color errorInkColour: Colours.light ? "#ffffff" : "#690005"
     readonly property color doneColour: Colours.light ? "#2e7d32" : "#81c995"
 
-    // 24 steps are one turn of the arc or one pulse of the dot. Every step redraws the whole panel, so an
+    // 24 steps are one turn of the arc. Every step redraws the whole panel, so an
     // animation at the full frame rate would cost about 9% of a processor core for as long as it runs.
     property int step
 
@@ -244,6 +255,10 @@ Singleton {
     }
 
     function dismiss(key: string): void {
+        if (key === "voice") {
+            VoiceTyping.dismissDone();
+            return;
+        }
         const file = items[key]?.file;
         if (file) {
             const live = commands.entries.map(e => e.path);
@@ -320,7 +335,7 @@ Singleton {
 
     Timer {
         interval: 80
-        running: root.keys.some(k => ["unknown", "open"].includes(root.items[k].kind) && !root.items[k].paused)
+        running: root.keys.some(k => ["unknown", "voice"].includes(root.items[k].kind))
         repeat: true
         onTriggered: root.step = (root.step + 1) % 24
     }

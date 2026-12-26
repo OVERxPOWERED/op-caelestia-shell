@@ -10,6 +10,8 @@ Singleton {
     property ShellRoot shellRoot
     property bool lockEditorOpen: false
     property var lockEditorScreen: null
+    readonly property bool anyBarFixed: states.instances.some(s => s.barFixed)
+    readonly property bool allBarsFixed: states.instances.every(s => s.barFixed)
 
     function anySidebarOpen(): bool {
         return states.instances.some(s => s.sidebar);

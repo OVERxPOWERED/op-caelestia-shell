@@ -16,8 +16,15 @@ Column {
     readonly property var activity: Activities.items[modelData]
     readonly property string kind: activity?.kind ?? ""
     readonly property color tone: activity?.tone === "error" ? Activities.errorColour : kind === "ended" ? Activities.doneColour : Colours.palette.m3primary
+    // Minutes over seconds, or hours over minutes, like the clock below it
+    readonly property list<string> time: {
+        if (kind !== "open")
+            return [];
+        const parts = (activity?.label ?? "").split(":");
+        return parts.length > 2 ? [`${parts[0]}h`, parts[1]] : parts.map(p => p.padStart(2, "0"));
+    }
 
-    spacing: 1
+    spacing: kind === "open" ? Tokens.spacing.extraSmall : 1
 
     Component.onCompleted: arrive.start()
     onKindChanged: arrive.start()
@@ -26,7 +33,7 @@ Column {
         id: mark
 
         implicitWidth: root.size
-        implicitHeight: root.kind === "open" ? root.size * 0.6 : root.size
+        implicitHeight: root.kind === "voice" ? voice.implicitHeight : root.size
 
         // Fills up, or a short arc that keeps going round
         Loader {
@@ -51,17 +58,27 @@ Column {
         }
 
         // Runs until it is stopped
-        StyledRect {
-            id: dot
+        Loader {
+            anchors.fill: parent
+            active: root.kind === "open"
 
-            anchors.centerIn: parent
-            visible: root.kind === "open"
-            implicitWidth: root.size * 0.36
-            implicitHeight: implicitWidth
-            radius: Tokens.rounding.full
-            color: root.tone
+            sourceComponent: MorphMark {
+                icon: root.activity?.paused ? "pause" : root.activity?.icon ?? ""
+                colour: root.tone
+                inkColour: root.activity?.tone === "error" ? Activities.errorInkColour : Colours.palette.m3onPrimary
+                still: root.activity?.paused ?? false
+            }
+        }
 
-            opacity: root.activity?.paused ? 0.5 : 0.65 + 0.35 * Math.cos(Activities.step * Math.PI / 12)
+        Loader {
+            id: voice
+
+            anchors.horizontalCenter: parent.horizontalCenter
+            active: root.kind === "voice"
+
+            sourceComponent: VoiceMark {
+                size: root.size
+            }
         }
 
         // Waits for the user
@@ -78,11 +95,10 @@ Column {
             }
         }
 
-        MaterialIcon {
-            anchors.centerIn: parent
-            visible: root.kind !== "open"
+        CentredIcon {
+            visible: root.kind !== "open" && root.kind !== "voice"
             text: root.activity?.icon ?? ""
-            fontStyle: root.kind === "ended" ? Tokens.font.icon.large : Tokens.font.icon.small
+            fontStyle: root.kind === "ended" ? Tokens.font.icon.large : Tokens.font.icon.medium
             color: root.kind === "ask" ? (Colours.light ? "#ffffff" : "#2b1700") : root.tone
             fill: 1
         }
@@ -100,9 +116,28 @@ Column {
 
     StyledText {
         anchors.horizontalCenter: parent.horizontalCenter
-        visible: text.length > 0
+        visible: text.length > 0 && root.kind !== "open"
         text: root.activity?.label ?? ""
         font: Tokens.font.label.small
         color: Colours.palette.m3onSurfaceVariant
+    }
+
+    Column {
+        anchors.horizontalCenter: parent.horizontalCenter
+        visible: root.time.length > 0
+        spacing: -4
+
+        Repeater {
+            model: root.time
+
+            StyledText {
+                required property string modelData
+
+                anchors.horizontalCenter: parent?.horizontalCenter
+                text: modelData
+                font: Tokens.font.body.small
+                color: root.tone
+            }
+        }
     }
 }

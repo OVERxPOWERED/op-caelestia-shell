@@ -26,7 +26,7 @@ re-applies it after every Hyprland config reload, and keeps its own choices in `
 | **Apps** | Default apps, favourites, hidden apps |
 | **Notifications** | Do Not Disturb, per-app notification controls, popups, toasts, timeouts |
 | **Clipboard** | Clipboard history limits, card layout, thumbnail cache, wipe history |
-| **Voice typing** | Engine status, Classic / Compact / Dynamic Wave themes, pill position &amp; scale, model info |
+| **Voice typing** | Engine status, bar or pill, Classic / Compact / Dynamic Wave themes, pill position &amp; scale, model info |
 | **Lock screen** | Pattern unlock, fingerprint and face unlock, frosted card layout &amp; design style |
 | **Services** | Poll intervals, lyrics backend, Google Calendar |
 | **Language & region** | Interface language, weather location, units |

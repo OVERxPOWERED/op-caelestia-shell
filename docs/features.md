@@ -27,8 +27,10 @@ picker tab (`caelestia:emojis`). Configure history limits, card height, and sear
 
 ## Voice typing
 
-A live streaming dictation pill (`caelestia:voicetype` / `op-caelestia ipc call voicetype toggle`) powered by `scripts/voice-type.py`
-with Silero VAD silence filtering, a local `whisper.cpp` server, spoken punctuation and undo commands, and `wtype` injection. Choose
+Live streaming dictation (`caelestia:voicetype` / `op-caelestia ipc call voicetype toggle`) powered by `scripts/voice-type.py`
+with Silero VAD silence filtering, a local `whisper.cpp` server, spoken punctuation and undo commands, and `wtype` injection. It
+shows in the bar with the other [live activities](activities.md), and as a floating pill on screens where the bar is out of view, as in
+full screen. Nexus > Voice typing can bring the pill back for good. Choose
 between Classic, Compact, and Dynamic Wave themes, screen placement, scale, and animation speed in Nexus > Voice typing.
 
 ## Quick notes

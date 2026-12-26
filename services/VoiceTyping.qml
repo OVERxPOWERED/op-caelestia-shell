@@ -30,6 +30,11 @@ Singleton {
     property real pillY: 16
     property bool customPosition: false
 
+    // Whether the bar shows voice typing. Screens without a visible bar get the pill instead
+    property bool preferBar: true
+    readonly property bool barAllowed: preferBar && Features.liveActivities
+    readonly property bool inBar: active && barAllowed && ShellState.anyBarFixed
+
     // Appearance & animation settings (persisted in voice-pill.json)
     property string theme: "classic" // "classic" | "compact" | "wave"
     property string positionPreset: "top-center" // "top-center" | "bottom-center" | "top-left" | "top-right" | "bottom-left" | "bottom-right" | "custom"
@@ -88,6 +93,13 @@ Singleton {
         if (theme === value)
             return;
         theme = value;
+        saveState();
+    }
+
+    function setPreferBar(value: bool): void {
+        if (preferBar === value)
+            return;
+        preferBar = value;
         saveState();
     }
 
@@ -161,6 +173,7 @@ Singleton {
             x: pillX,
             y: pillY,
             custom: customPosition,
+            preferBar: preferBar,
             theme: theme,
             positionPreset: positionPreset,
             widgetScale: widgetScale,
@@ -309,7 +322,7 @@ Singleton {
     }
 
     NumberAnimation on wavePhase {
-        running: root.isListening && root.enableAnimations
+        running: root.isListening && root.enableAnimations && !(root.barAllowed && ShellState.allBarsFixed)
         loops: Animation.Infinite
         from: 0
         to: Math.PI * 2
@@ -345,6 +358,8 @@ Singleton {
                         root.pillY = data.y;
                         root.customPosition = Boolean(data.custom);
                     }
+                    if (typeof data.preferBar === "boolean")
+                        root.preferBar = data.preferBar;
                     if (typeof data.theme === "string" && ["classic", "compact", "wave"].includes(data.theme))
                         root.theme = data.theme;
                     if (typeof data.positionPreset === "string")

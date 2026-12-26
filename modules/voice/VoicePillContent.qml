@@ -13,10 +13,12 @@ import qs.services
 Item {
     id: root
 
+    // False where the bar shows voice typing instead
+    property bool shown: VoiceTyping.active
     property real parentWidth: 1920
     property real parentHeight: 1080
 
-    readonly property bool isListening: VoiceTyping.isListening
+    readonly property bool isListening: shown && VoiceTyping.isListening
     readonly property bool isPaused: VoiceTyping.isPaused
     readonly property bool isTranscribing: VoiceTyping.isTranscribing
     readonly property bool isDone: VoiceTyping.isDone
@@ -60,7 +62,7 @@ Item {
 
     // Target geometry per theme & state
     readonly property real targetWidth: {
-        if (!VoiceTyping.active)
+        if (!root.shown)
             return isWaveMode ? 420 : 180;
 
         if (isWaveMode)
@@ -178,7 +180,7 @@ Item {
     }
 
     onTargetWidthChanged: {
-        if (VoiceTyping.active && VoiceTyping.enableAnimations && !isWaveMode)
+        if (root.shown && VoiceTyping.enableAnimations && !isWaveMode)
             squashBounceAnim.restart();
     }
 
@@ -194,7 +196,7 @@ Item {
     states: [
         State {
             name: "visible"
-            when: VoiceTyping.active
+            when: root.shown
 
             PropertyChanges {
                 target: root
@@ -206,7 +208,7 @@ Item {
         },
         State {
             name: "hidden"
-            when: !VoiceTyping.active
+            when: !root.shown
 
             PropertyChanges {
                 target: root
@@ -590,11 +592,11 @@ Item {
                     visible: VoiceTyping.liveWaveform
                     dotCount: 9
                     inCapsule: true
-                    active: VoiceTyping.active && !root.isDone
+                    active: root.shown && !root.isDone
                     paused: root.isPaused
                     animate: VoiceTyping.enableAnimations
                     speedFactor: VoiceTyping.speedFactor
-                    barLevels: VoiceTyping.barLevels
+                    barLevels: root.shown ? VoiceTyping.barLevels : [0, 0, 0, 0]
                     activeColor: root.accentColor
                 }
 
@@ -645,11 +647,11 @@ Item {
                     dotSize: 2.8
                     dotSpacing: 2.5
                     maxDotHeight: 13
-                    active: VoiceTyping.active && !root.isDone
+                    active: root.shown && !root.isDone
                     paused: root.isPaused
                     animate: VoiceTyping.enableAnimations
                     speedFactor: VoiceTyping.speedFactor
-                    barLevels: VoiceTyping.barLevels
+                    barLevels: root.shown ? VoiceTyping.barLevels : [0, 0, 0, 0]
                     activeColor: root.accentColor
                 }
 
@@ -686,12 +688,12 @@ Item {
 
                     anchors.fill: parent
                     visible: VoiceTyping.liveWaveform || !root.isDone
-                    active: VoiceTyping.active
+                    active: root.shown
                     paused: root.isPaused
                     done: root.isDone
                     animate: VoiceTyping.enableAnimations
                     speedFactor: VoiceTyping.speedFactor
-                    audioLevel: VoiceTyping.liveWaveform ? VoiceTyping.audioLevel : (root.isListening ? 0.16 : 0.0)
+                    audioLevel: root.shown && VoiceTyping.liveWaveform ? VoiceTyping.audioLevel : (root.isListening ? 0.16 : 0.0)
                     barLevels: VoiceTyping.liveWaveform ? VoiceTyping.barLevels : [0.12, 0.16, 0.14, 0.12]
                     centerHoleRadius: 21
                     primaryColor: root.accentColor

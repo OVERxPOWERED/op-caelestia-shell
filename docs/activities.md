@@ -7,7 +7,8 @@ in Nexus > Look & feel > Extras.
 | --- | --- | --- |
 | Known end | focus timer, downloads whose size is known | ring that fills, with the time or percentage below |
 | Unknown end | long commands, a coding agent working, other downloads | short arc that keeps going round |
-| Runs until you stop it | recording (also with wf-recorder), stopwatch | pulsing dot with the time so far |
+| Runs until you stop it | recording (also with wf-recorder), stopwatch | shape that changes every few seconds, with the time so far |
+| Voice typing | dictating | microphone with a level meter; click it to finish |
 | Needs you | a coding agent asks for permission or has a question | solid badge that stays; click it to go to the terminal |
 | Ended | finished or failed | tick for a second, or an exclamation mark for a little longer |
 

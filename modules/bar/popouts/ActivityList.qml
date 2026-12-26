@@ -51,6 +51,9 @@ ColumnLayout {
                     Layout.fillWidth: true
                     visible: text.length > 0
                     text: row.activity?.detail ?? ""
+                    textFormat: Text.PlainText
+                    wrapMode: row.kind === "voice" ? Text.Wrap : Text.NoWrap
+                    maximumLineCount: row.kind === "voice" ? 4 : 1
                     font: Tokens.font.label.small
                     color: Colours.palette.m3onSurfaceVariant
                     elide: Text.ElideRight
@@ -74,7 +77,28 @@ ColumnLayout {
             }
 
             IconButton {
-                visible: row.kind !== "capture"
+                visible: row.kind === "voice" && !row.ended
+                icon: VoiceTyping.isPaused ? "play_arrow" : "pause"
+                type: IconButton.Tonal
+                onClicked: VoiceTyping.togglePause()
+            }
+
+            IconButton {
+                visible: row.kind === "voice" && !row.ended
+                icon: "close"
+                type: IconButton.Tonal
+                onClicked: VoiceTyping.cancel()
+            }
+
+            IconButton {
+                visible: row.kind === "voice" && !row.ended
+                icon: "check"
+                type: IconButton.Filled
+                onClicked: VoiceTyping.finish()
+            }
+
+            IconButton {
+                visible: row.kind !== "capture" && row.kind !== "voice"
                 icon: row.terminal ? "arrow_outward" : row.ended ? (row.kind === "download" ? "folder_open" : "close") : row.kind === "recording" ? "stop" : row.kind === "focus" ? (FocusTimer.running ? "pause" : "play_arrow") : "folder_open"
                 type: row.activity?.kind === "ask" ? IconButton.Filled : IconButton.Tonal
                 onClicked: {

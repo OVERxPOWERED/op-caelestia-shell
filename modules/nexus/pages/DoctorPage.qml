@@ -300,7 +300,7 @@ PageBase {
                                 TextButton {
                                     visible: !!item.modelData.fix
                                     type: TextButton.Tonal
-                                    text: root.fixing === item.modelData.fix + item.modelData.arg ? Tr.tr("Working…") : item.armed ? Tr.tr("Sure?") : item.modelData.fixLabel
+                                    text: root.fixing === item.modelData.fix + item.modelData.arg ? Tr.tr("Working…") : item.armed ? Tr.tr("Sure?") : item.modelData.fixLabel ?? ""
                                     disabled: root.fixing !== "" || root.checking
                                     onClicked: {
                                         if (item.modelData.confirm && !item.armed) {

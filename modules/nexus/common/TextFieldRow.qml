@@ -78,8 +78,18 @@ ConnectedRect {
             Layout.alignment: Qt.AlignVCenter
             verticalPadding: Tokens.padding.small
 
+            floatingPlaceholder: !root.label
             text: root.value
 
+            // Show the start of a long value, not its end
+            onTextChanged: {
+                if (!activeFocus)
+                    cursorPosition = 0;
+            }
+            onActiveFocusChanged: {
+                if (!activeFocus)
+                    cursorPosition = 0;
+            }
             onTextEdited: root.valueEdited(text)
             onEditingFinished: root.editingFinished(text)
         }

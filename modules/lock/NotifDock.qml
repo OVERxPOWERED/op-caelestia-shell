@@ -98,7 +98,7 @@ ColumnLayout {
 
                 Image {
                     asynchronous: true
-                    source: Paths.absolutePath(Config.paths.notifBg)
+                    source: Paths.emptyNotifsPic(Config.paths.lockNoNotifsPic, Config.paths.notifBg)
                     fillMode: Image.PreserveAspectFit
                     sourceSize.width: clipRect.width * 0.8 * ((QsWindow.window as QsWindow)?.devicePixelRatio ?? 1)
                 }

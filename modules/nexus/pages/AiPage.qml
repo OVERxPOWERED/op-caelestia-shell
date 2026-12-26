@@ -313,7 +313,7 @@ PageBase {
         InfoRow {
             icon: "mouse"
             label: Tr.tr("Kernel input (/dev/uinput)")
-            subtext: Tr.tr("Virtual mouse & keyboard driver from Sebastian")
+            subtext: Tr.tr("Virtual mouse and keyboard for desktop control")
             value: AiChat.capabilities.uinputAvailable ? Tr.tr("Ready") : Tr.tr("Unavailable")
         }
 

@@ -122,12 +122,12 @@ PageBase {
 
         // Placeholder and backdrop images
         SectionHeader {
-            text: Tr.tr("Placeholder & backdrop images")
+            text: Tr.tr("Empty notification lists")
         }
 
         StyledText {
             Layout.fillWidth: true
-            text: Tr.tr("Images shown in notification panels")
+            text: Tr.tr("Images shown where there are no notifications")
             color: Colours.palette.m3outline
             font: Tokens.font.label.small
             wrapMode: Text.WordWrap
@@ -135,8 +135,8 @@ PageBase {
 
         AssetRow {
             first: true
-            label: Tr.tr("Notification backdrop")
-            subtext: Tr.tr("Background artwork inside notification docks")
+            label: Tr.tr("Notification image")
+            subtext: Tr.tr("Used by the sidebar and the lock screen, unless they have their own")
             option: "notifBg"
             value: Config.paths.customNotifBg
             defaultValue: ""
@@ -148,11 +148,12 @@ PageBase {
 
         AssetRow {
             label: Tr.tr("Sidebar image")
-            subtext: Tr.tr("Shown when there are no notifications")
+            subtext: Tr.tr("Only for the sidebar")
             option: "noNotifsPic"
             value: Config.paths.noNotifsPic
             defaultValue: GlobalConfig.paths.descriptorFor("noNotifsPic").defaultValue
-            previewSource: Paths.absolutePath(Config.paths.noNotifsPic)
+            defaultLabel: Tr.tr("Same as the notification image")
+            previewSource: Paths.emptyNotifsPic(Config.paths.noNotifsPic, Config.paths.notifBg)
             write: v => GlobalConfig.paths.noNotifsPic = v
             reset: () => GlobalConfig.paths.resetOption("noNotifsPic")
         }
@@ -160,11 +161,12 @@ PageBase {
         AssetRow {
             last: true
             label: Tr.tr("Lock screen image")
-            subtext: Tr.tr("Shown on the lock screen when there are no notifications")
+            subtext: Tr.tr("Only for the lock screen")
             option: "lockNoNotifsPic"
             value: Config.paths.lockNoNotifsPic
             defaultValue: GlobalConfig.paths.descriptorFor("lockNoNotifsPic").defaultValue
-            previewSource: Paths.absolutePath(Config.paths.lockNoNotifsPic)
+            defaultLabel: Tr.tr("Same as the notification image")
+            previewSource: Paths.emptyNotifsPic(Config.paths.lockNoNotifsPic, Config.paths.notifBg)
             write: v => GlobalConfig.paths.lockNoNotifsPic = v
             reset: () => GlobalConfig.paths.resetOption("lockNoNotifsPic")
         }

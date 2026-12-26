@@ -101,7 +101,7 @@ Item {
                     Layout.maximumWidth: clipRect.width * 0.8
                     Layout.maximumHeight: Math.max(80, clipRect.height - emptyLabel.implicitHeight - Tokens.spacing.large - Tokens.padding.large * 2)
                     asynchronous: true
-                    source: Paths.absolutePath(Config.paths.notifBg)
+                    source: Paths.emptyNotifsPic(Config.paths.noNotifsPic, Config.paths.notifBg)
                     fillMode: Image.PreserveAspectFit
                     sourceSize.width: clipRect.width * 0.8 * ((QsWindow.window as QsWindow)?.devicePixelRatio ?? 1)
                 }

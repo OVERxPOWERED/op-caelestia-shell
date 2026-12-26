@@ -24,6 +24,9 @@ TextFieldBase {
     property int radius: Tokens.rounding.small
     readonly property int clampedRadius: Math.min(horizontalPadding, Math.min(width, height) / 2, radius)
 
+    // Whether the placeholder moves up as a label. Turn it off when it is only an example
+    property bool floatingPlaceholder: true
+
     property string leadingIcon
     property string trailingIcon
     readonly property int leadingOffset: leadingIcon ? leadingIconLoader.width + leadingIconLoader.anchors.leftMargin : 0
@@ -97,6 +100,9 @@ TextFieldBase {
             anchors.leftMargin: root.leftPadding
             anchors.topMargin: Tokens.padding.extraSmall
             renderType: Text.QtRendering
+            visible: root.floatingPlaceholder || !root.text
+            width: root.floatingPlaceholder ? implicitWidth : Math.min(implicitWidth, root.availableWidth)
+            elide: root.floatingPlaceholder ? Text.ElideNone : Text.ElideRight
 
             text: root.placeholderText
             color: root.isError ? Colours.palette.m3error : (root.activeFocus ? Colours.palette.m3primary : root.text ? Colours.palette.m3outline : root.placeholderTextColor)
@@ -104,7 +110,7 @@ TextFieldBase {
             states: [
                 State {
                     name: "smallOutlined"
-                    when: root.type === StyledTextField.Outlined && (root.activeFocus || root.text)
+                    when: root.type === StyledTextField.Outlined && root.floatingPlaceholder && (root.activeFocus || root.text)
 
                     PropertyChanges {
                         placeholder.scale: root.smallFontScale
@@ -117,7 +123,7 @@ TextFieldBase {
                 },
                 State {
                     name: "smallFilled"
-                    when: root.type === StyledTextField.Filled && (root.activeFocus || root.text)
+                    when: root.type === StyledTextField.Filled && root.floatingPlaceholder && (root.activeFocus || root.text)
 
                     PropertyChanges {
                         placeholder.scale: root.smallFontScale
@@ -206,7 +212,7 @@ TextFieldBase {
                 id: path
 
                 readonly property real outlineGap: placeholder.width * root.smallFontScale + root.Tokens.spacing.extraSmall * 2
-                property real outlineGapScale: root.activeFocus || root.text ? 1 : 0
+                property real outlineGapScale: root.floatingPlaceholder && (root.activeFocus || root.text) ? 1 : 0
                 readonly property real inset: strokeWidth / 2
 
                 strokeWidth: root.activeFocus ? 2 : 1

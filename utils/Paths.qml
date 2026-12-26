@@ -76,6 +76,11 @@ Singleton {
         return toLocalFile(path.replace(/~|(\$({?)HOME(}?))+/, home));
     }
 
+    /** The image for an empty notification list: the picked one, or else the picture of the theme. */
+    function emptyNotifsPic(picked: string, themed: string): string {
+        return absolutePath(!picked || picked === "root:/assets/dino.png" ? themed : picked);
+    }
+
     function shortenHome(path: string): string {
         return path ? path.replace(home, "~") : "";
     }

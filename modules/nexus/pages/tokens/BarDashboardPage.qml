@@ -87,19 +87,6 @@ PageBase {
 
         StepperRow {
             Layout.topMargin: TokenConfig.appearance.spacing.extraSmall / 2 - parent.spacing
-            Layout.fillWidth: true
-            label: qsTr("Audio Width")
-            value: TokenConfig.sizes.bar.audioWidth
-            from: 150
-            to: 500
-            stepSize: 10
-            showReset: true
-            onMoved: v => TokenConfig.sizes.bar.audioWidth = v
-            onReset: { TokenConfig.sizes.bar.resetOption("audioWidth"); }
-        }
-
-        StepperRow {
-            Layout.topMargin: TokenConfig.appearance.spacing.extraSmall / 2 - parent.spacing
             last: true
             Layout.fillWidth: true
             label: qsTr("Keyboard Layout Width")

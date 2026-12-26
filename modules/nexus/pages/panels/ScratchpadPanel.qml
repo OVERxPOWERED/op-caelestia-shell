@@ -80,7 +80,7 @@ PageBase {
                     }
 
                     IconTextButton {
-                        type: ButtonBase.Outlined
+                        type: ButtonBase.Tonal
                         icon: "refresh"
                         text: qsTr("Rescan Notes")
                         onClicked: {

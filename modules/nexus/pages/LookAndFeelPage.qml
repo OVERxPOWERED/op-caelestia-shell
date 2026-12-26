@@ -300,7 +300,7 @@ PageBase {
             id: activityRow
 
             text: Tr.tr("Live activities in the bar")
-            subtext: Tr.tr("Downloads, recordings, the focus timer, long terminal commands and Claude Code")
+            subtext: Tr.tr("Voice typing, downloads, recordings, the focus timer, long terminal commands and coding agents")
             onToggled: Features.set("liveActivities", activityRow.checked)
 
             Binding {

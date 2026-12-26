@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Io
 import Caelestia.Config
 import qs.components
 import qs.components.controls
@@ -12,6 +13,19 @@ import "./lock"
 
 PageBase {
     id: root
+
+    property bool hasFprintd: true
+    property bool hasHowdy: true
+    readonly property Process toolCheck: Process {
+        running: true
+        command: ["sh", "-c", "command -v fprintd-list; command -v howdy"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                root.hasFprintd = text.includes("fprintd-list");
+                root.hasHowdy = text.includes("howdy");
+            }
+        }
+    }
 
     readonly property var defaultPositions: ({
         centerPosition: "center",
@@ -164,7 +178,7 @@ PageBase {
         ToggleRow {
             first: true
             text: qsTr("Fingerprint unlock")
-            subtext: qsTr("Authenticate with fingerprint reader via fprintd")
+            subtext: root.hasFprintd ? qsTr("Authenticate with fingerprint reader via fprintd") : qsTr("Does nothing yet: fprintd is not installed")
             checked: GlobalConfig.lock.enableFprint
             onToggled: GlobalConfig.lock.enableFprint = checked
         }
@@ -182,7 +196,7 @@ PageBase {
 
         ToggleRow {
             text: qsTr("Face unlock (Howdy)")
-            subtext: qsTr("Authenticate using infrared facial recognition")
+            subtext: root.hasHowdy ? qsTr("Authenticate using infrared facial recognition") : qsTr("Does nothing yet: howdy is not installed")
             checked: GlobalConfig.lock.enableHowdy
             onToggled: GlobalConfig.lock.enableHowdy = checked
         }

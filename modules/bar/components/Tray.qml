@@ -21,6 +21,9 @@ StyledRect {
     property bool expanded
 
     readonly property real nonAnimHeight: {
+        // No apps, no tray: the padding alone would leave a hole in the bar
+        if (items.count === 0)
+            return 0;
         if (!Config.bar.tray.compact)
             return layout.implicitHeight + padding * 2;
         const pad = (Config.bar.tray.background ? Tokens.padding.extraSmall : 0) + padding;

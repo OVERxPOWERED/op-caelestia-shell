@@ -19,6 +19,8 @@ ColumnLayout {
     required property bool fullscreen
     readonly property int vPadding: Tokens.padding.large
     property real workspacesTopY: Tokens.padding.large
+    // Taken off the entry after the tray, so the others slide instead of jumping by one spacing
+    property real trayShortfall
 
     // Not a config entry: it is only there while something is in progress
     readonly property QtObject activitiesEntry: QtObject {
@@ -173,7 +175,17 @@ ColumnLayout {
             DelegateChoice {
                 roleValue: "tray"
                 delegate: EntryWrapper {
+                    // How much of its spacing the tray has not grown into yet
+                    readonly property real shortfall: visible ? Math.max(0, root.spacing - tray.implicitHeight) : 0
+
+                    // Out of the layout while empty, or the spacing on both sides stays.
+                    // Not the tray's own visible, which reads false once this is hidden
+                    visible: tray.items.count > 0 || tray.implicitHeight > 0
+                    onShortfallChanged: root.trayShortfall = shortfall
+
                     Tray {
+                        id: tray
+
                         objectName: "taskbarTray"
                     }
                 }
@@ -218,7 +230,7 @@ ColumnLayout {
         default property Item item
         readonly property string entryId: modelData.id
 
-        Layout.topMargin: index === 0 ? root.vPadding : 0
+        Layout.topMargin: index === 0 ? root.vPadding : repeater.model.values[index - 1]?.id === "tray" ? -root.trayShortfall : 0
         Layout.bottomMargin: index === repeater.count - 1 ? root.vPadding : 0
         Layout.alignment: Qt.AlignHCenter
 

@@ -90,7 +90,7 @@ def existing_autostart():
                     text = p.read_text(errors="replace")
                 except OSError:
                     continue
-                if re.search(r"op-caelestia|startup-shell\.sh", text):
+                if re.search(r"op-caelestia|startup-shell\.sh", BLOCK_RE.sub("", text)):
                     hits.append(p)
     return hits
 

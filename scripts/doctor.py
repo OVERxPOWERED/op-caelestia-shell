@@ -351,7 +351,7 @@ def c_deps_core():
         ("hyprctl", "hyprland", "official", "Hyprland IPC control"),
         ("caelestia", "caelestia-cli", "aur", "Wallpapers, color schemes, screen recording"),
         ("nmcli", "networkmanager", "official", "Wi-Fi, Ethernet, VPN, hotspot"),
-        ("bluetoothctl", "bluez", "official", "Bluetooth management"),
+        ("bluetoothctl", "bluez-utils", "official", "Bluetooth management"),
         ("pw-dump", "pipewire", "official", "Audio device inspection"),
         ("pactl", "pipewire-pulse", "official", "Audio routing and combined output"),
         ("wpctl", "wireplumber", "official", "Audio volume and defaults"),

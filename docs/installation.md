@@ -12,7 +12,7 @@ OP-Caelestia Shell is a [Quickshell](https://quickshell.org) configuration plus 
 | The shell itself | `quickshell` (0.3 or newer, Arch `extra`; `quickshell-git` also works), `hyprland` |
 | Building the plugin | `base-devel`, `cmake`, `ninja`, `qt6-base`, `qt6-declarative`, `qt6-svg`, `qt6-imageformats`, `qt6-5compat`, `qt6-multimedia`, `qt6-shadertools`, `qt6-m3shapes-git` (AUR) |
 | Audio, media, system info | `pipewire`, `libpipewire`, `pipewire-pulse`, `wireplumber`, `libcava` (AUR), `aubio`, `libqalculate`, `lm_sensors`, `power-profiles-daemon` |
-| Network, Bluetooth, displays | `networkmanager`, `bluez`, `python-dbus`, `python-gobject`, `brightnessctl`, `ddcutil`, `iw` |
+| Network, Bluetooth, displays | `networkmanager`, `bluez`, `bluez-utils`, `python-dbus`, `python-gobject`, `brightnessctl`, `ddcutil`, `iw` |
 | Wallpapers, colour schemes, screen recording | `caelestia-cli` (AUR). The shell calls it for `caelestia wallpaper`, `caelestia scheme` and `caelestia record` |
 | Clipboard, emoji picker, keyboard layout and screenshots | `cliphist`, `wl-clipboard`, `python-pillow`, `swappy`, `slurp`, `grim`, `libxml2` |
 | Fonts | `fontconfig`, `ttf-material-symbols-variable`, `ttf-rubik-vf` (AUR), `ttf-cascadia-code-nerd` |
@@ -72,7 +72,7 @@ If you want to hack on QML/C++ directly from a git checkout instead of installin
 ```bash
 # 1. Install official repo and AUR dependencies
 sudo pacman -S --needed base-devel hyprland quickshell cmake ninja qt6-base qt6-declarative qt6-svg qt6-imageformats qt6-5compat qt6-multimedia qt6-shadertools \
-    pipewire libpipewire pipewire-pulse wireplumber aubio libqalculate lm_sensors power-profiles-daemon networkmanager bluez \
+    pipewire libpipewire pipewire-pulse wireplumber aubio libqalculate lm_sensors power-profiles-daemon networkmanager bluez bluez-utils \
     python-dbus python-gobject python-pillow brightnessctl ddcutil cliphist wl-clipboard swappy slurp grim libxml2 \
     fontconfig ttf-material-symbols-variable ttf-cascadia-code-nerd xdg-desktop-portal-hyprland polkit-gnome hyprsunset iw
 paru -S --needed caelestia-cli libcava ttf-rubik-vf qt6-m3shapes-git

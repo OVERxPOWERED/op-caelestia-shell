@@ -221,7 +221,9 @@ if ! $DRY; then
     [[ -n "$(installed_pkg)" ]] || die "Package $PKG did not end up installed."
     [[ -x /usr/bin/op-caelestia ]] || die "/usr/bin/op-caelestia is missing after install."
     resolved="$(command -v op-caelestia || true)"
-    if [[ "$resolved" != "/usr/bin/op-caelestia" ]]; then
+    resolved_real="$(readlink -f -- "$resolved" 2>/dev/null || echo "$resolved")"
+    target_real="$(readlink -f -- /usr/bin/op-caelestia 2>/dev/null || echo /usr/bin/op-caelestia)"
+    if [[ -z "$resolved" || "$resolved_real" != "$target_real" ]]; then
         warn "PATH resolves \`op-caelestia\` to '${resolved:-nothing}' instead of /usr/bin/op-caelestia."
     fi
     if [[ ! -d /usr/lib/op-caelestia/qml/Caelestia ]]; then

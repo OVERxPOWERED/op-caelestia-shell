@@ -12,7 +12,7 @@ depends=('hyprland' 'quickshell' 'caelestia-cli'
          'qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-imageformats' 'qt6-5compat' 'qt6-multimedia'
          'pipewire' 'libpipewire' 'pipewire-pulse' 'wireplumber'
          'libqalculate' 'aubio' 'libcava' 'lm_sensors' 'qt6-m3shapes-git'
-         'networkmanager' 'bluez' 'python' 'python-dbus' 'python-gobject' 'python-pillow'
+         'networkmanager' 'bluez' 'bluez-utils' 'python' 'python-dbus' 'python-gobject' 'python-pillow'
          'brightnessctl' 'ddcutil' 'cliphist' 'wl-clipboard' 'grim' 'slurp' 'fontconfig' 'libxml2'
          'ttf-material-symbols-variable' 'ttf-rubik-vf' 'ttf-cascadia-code-nerd')
 makedepends=('git' 'cmake' 'ninja' 'qt6-shadertools')

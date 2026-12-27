@@ -2,7 +2,7 @@
 # End-to-end test of install.sh in a clean Arch container, from the current commit of this repository:
 # install (with a sample Hyprland config), check the result, then uninstall and check the config is
 # byte-for-byte what it was. The two AUR packages that are heavy to build (caelestia-cli and a font) are
-# replaced by empty stand-ins; libcava is built from the AUR for real. Needs docker.
+# replaced by empty stand-ins; libcava and qt6-m3shapes-git are built from the AUR for real. Needs docker.
 set -euo pipefail
 
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
@@ -19,6 +19,7 @@ for name in caelestia-cli ttf-rubik-vf; do
     mkdir \$name && (cd \$name && printf \"pkgname=%s\npkgver=1\npkgrel=1\narch=(any)\npackage() { :; }\n\" \$name > PKGBUILD && makepkg -si --noconfirm)
 done
 git clone https://aur.archlinux.org/libcava.git ~/libcava && (cd ~/libcava && makepkg -si --noconfirm)
+git clone https://aur.archlinux.org/qt6-m3shapes-git.git ~/qt6-m3shapes-git && (cd ~/qt6-m3shapes-git && makepkg -si --noconfirm)
 
 # a copy of the repository whose package builds from this checkout instead of GitHub
 git clone /repo ~/op && cd ~/op

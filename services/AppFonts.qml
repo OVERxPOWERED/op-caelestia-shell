@@ -101,7 +101,13 @@ Singleton {
     }
 
     function restartShell(): void {
-        Quickshell.execDetached(["setsid", "-f", "sh", "-c", `sleep 0.5; exec "${Quickshell.shellPath("scripts/startup-shell.sh")}" -r`]);
+        const localScript = Quickshell.shellPath("scripts/startup-shell.sh");
+        const isPackaged = Quickshell.shellDir === "/usr/share/op-caelestia";
+        Quickshell.execDetached([
+            "setsid", "-f", "sh", "-c",
+            "sleep 0.5; if [ \"$1\" = 1 ] && [ -x /usr/bin/op-caelestia ]; then exec /usr/bin/op-caelestia -r; fi; exec \"$2\" -r",
+            "_", isPackaged ? "1" : "0", localScript
+        ]);
     }
 
     readonly property string script: Quickshell.shellPath("scripts/app-fonts.py")

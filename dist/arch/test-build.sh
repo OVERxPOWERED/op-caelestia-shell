@@ -14,9 +14,11 @@ echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
 git config --global --add safe.directory /repo
 su builder -c "
 set -eux
-# libcava is only in the AUR, as it is for upstream Caelestia
-git clone https://aur.archlinux.org/libcava.git ~/libcava
-(cd ~/libcava && makepkg -si --noconfirm)
+# libcava and qt6-m3shapes-git are only in the AUR, as they are for upstream Caelestia
+for aur_pkg in libcava qt6-m3shapes-git; do
+    git clone \"https://aur.archlinux.org/\${aur_pkg}.git\" ~/\"\$aur_pkg\"
+    (cd ~/\"\$aur_pkg\" && makepkg -si --noconfirm)
+done
 mkdir -p ~/pkg && cp /repo/dist/arch/op-caelestia-shell-git/PKGBUILD ~/pkg/
 cd ~/pkg
 # build from the mounted checkout instead of GitHub

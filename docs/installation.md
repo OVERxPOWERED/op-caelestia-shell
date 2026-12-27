@@ -10,7 +10,7 @@ OP-Caelestia Shell is a [Quickshell](https://quickshell.org) configuration plus 
 | Needed for | Packages |
 | --- | --- |
 | The shell itself | `quickshell` (0.3 or newer, Arch `extra`; `quickshell-git` also works), `hyprland` |
-| Building the plugin | `base-devel`, `cmake`, `ninja`, `qt6-base`, `qt6-declarative`, `qt6-svg`, `qt6-imageformats`, `qt6-5compat`, `qt6-multimedia`, `qt6-shadertools` |
+| Building the plugin | `base-devel`, `cmake`, `ninja`, `qt6-base`, `qt6-declarative`, `qt6-svg`, `qt6-imageformats`, `qt6-5compat`, `qt6-multimedia`, `qt6-shadertools`, `qt6-m3shapes-git` (AUR) |
 | Audio, media, system info | `pipewire`, `libpipewire`, `pipewire-pulse`, `wireplumber`, `libcava` (AUR), `aubio`, `libqalculate`, `lm_sensors`, `power-profiles-daemon` |
 | Network, Bluetooth, displays | `networkmanager`, `bluez`, `python-dbus`, `python-gobject`, `brightnessctl`, `ddcutil`, `iw` |
 | Wallpapers, colour schemes, screen recording | `caelestia-cli` (AUR). The shell calls it for `caelestia wallpaper`, `caelestia scheme` and `caelestia record` |
@@ -35,7 +35,7 @@ cd op-caelestia-shell
 What `./install.sh` does (asking before every step):
 
 1. Checks your Arch system, `base-devel` build tools, `curl`, and disk space.
-2. Installs the required AUR packages (`caelestia-cli`, `libcava`, `ttf-rubik-vf`) using `paru` or `yay` (or builds `paru-bin` if you have neither).
+2. Installs the required AUR packages (`caelestia-cli`, `libcava`, `ttf-rubik-vf`, `qt6-m3shapes-git`) using `paru` or `yay` (or builds `paru-bin` if you have neither).
 3. Builds and installs the shell as a real `pacman` package (`op-caelestia-shell-git`) into `/usr/share/op-caelestia`, `/usr/lib/op-caelestia`, and `/usr/bin/op-caelestia`.
 4. Offers to install recommended official extras (`xdg-desktop-portal-hyprland`, `polkit-gnome`, `power-profiles-daemon`, `hyprsunset`, `iw`) if missing.
 5. Offers to configure Hyprland autostart and suggested keybinds using `op-caelestia config apply` (writes `~/.config/hypr/op-caelestia.{lua,conf}` and adds one marked include block to your main config, with a backup and `op-caelestia config restore` to undo).
@@ -57,7 +57,7 @@ It runs side by side with vanilla Caelestia without touching it.
 If you prefer to handle AUR dependencies and `makepkg` yourself:
 
 ```bash
-paru -S --needed caelestia-cli libcava ttf-rubik-vf
+paru -S --needed caelestia-cli libcava ttf-rubik-vf qt6-m3shapes-git
 git clone https://github.com/OVERxPOWERED/op-caelestia-shell.git
 cd op-caelestia-shell/dist/arch/op-caelestia-shell-git
 makepkg -si
@@ -75,7 +75,7 @@ sudo pacman -S --needed base-devel hyprland quickshell cmake ninja qt6-base qt6-
     pipewire libpipewire pipewire-pulse wireplumber aubio libqalculate lm_sensors power-profiles-daemon networkmanager bluez \
     python-dbus python-gobject python-pillow brightnessctl ddcutil cliphist wl-clipboard swappy slurp grim libxml2 \
     fontconfig ttf-material-symbols-variable ttf-cascadia-code-nerd xdg-desktop-portal-hyprland polkit-gnome hyprsunset iw
-paru -S --needed caelestia-cli libcava ttf-rubik-vf
+paru -S --needed caelestia-cli libcava ttf-rubik-vf qt6-m3shapes-git
 
 # 2. Clone the shell
 git clone https://github.com/OVERxPOWERED/op-caelestia-shell.git ~/.config/quickshell/op-caelestia
@@ -127,10 +127,10 @@ Then check [keybindings.md](keybindings.md) for the full list of global shortcut
 Packaged install:
 
 ```bash
-op-caelestia               # start
+op-caelestia               # start (pass -d to detach, -n to avoid duplicates)
 op-caelestia -r            # restart
 op-caelestia -k            # stop
-op-caelestia -l            # live log
+op-caelestia -l            # live log (forwards flags like -f or -t 100)
 op-caelestia -v            # version info
 op-caelestia ipc show      # list IPC targets and functions
 op-caelestia config status # check Hyprland integration
@@ -139,10 +139,10 @@ op-caelestia config status # check Hyprland integration
 Local checkout:
 
 ```bash
-./scripts/startup-shell.sh        # start
+./scripts/startup-shell.sh        # start (pass -d to detach, -n to avoid duplicates)
 ./scripts/startup-shell.sh -r     # restart
 ./scripts/startup-shell.sh -k     # stop
-./scripts/startup-shell.sh -l     # live log
+./scripts/startup-shell.sh -l     # live log (forwards flags like -f or -t 100)
 ```
 
 To update from the repository (pulls `origin`, rebuilds either the package or the local plugin, and restarts the shell):

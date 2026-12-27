@@ -99,13 +99,21 @@ if [[ "$MODE" == "package" ]]; then
     $YES && makeflags+=(--noconfirm)
     (cd "$pkg_dir" && makepkg "${makeflags[@]}")
 
-    if quickshell -p /usr/share/op-caelestia/shell.qml list >/dev/null 2>&1; then
+    qs_list="$(quickshell -p /usr/share/op-caelestia/shell.qml list -j 2>/dev/null || true)"
+    if [[ "$qs_list" =~ \"pid\":[[:space:]]*[0-9] ]]; then
         info "Restarting op-caelestia..."
-        op-caelestia --restart
+        if [[ -x /usr/bin/op-caelestia ]]; then
+            /usr/bin/op-caelestia --restart
+        else
+            op-caelestia --restart
+        fi
     else
         info "Done. Start the shell with: op-caelestia"
     fi
 else
+    for cmd in cmake ninja; do
+        command -v "$cmd" >/dev/null || die "$cmd is required to build the local plugin (sudo pacman -S --needed cmake ninja)."
+    done
     info "Building local C++ plugin..."
     cmake -S "$ROOT" -B "$ROOT/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/
     cmake --build "$ROOT/build"

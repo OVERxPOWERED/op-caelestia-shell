@@ -15,7 +15,7 @@
 set -euo pipefail
 
 REPO_URL="https://github.com/OVERxPOWERED/op-caelestia-shell.git"
-AUR_DEPS=(caelestia-cli libcava ttf-rubik-vf)
+AUR_DEPS=(caelestia-cli libcava ttf-rubik-vf qt6-m3shapes-git)
 RECOMMENDED_DEPS=(xdg-desktop-portal-hyprland polkit-gnome power-profiles-daemon hyprsunset iw)
 
 YES=false DRY=false UNINSTALL=false KEYBINDS=false HYPR=true PKG=op-caelestia-shell-git
@@ -58,7 +58,12 @@ installed_pkg() { pacman -Qq op-caelestia-shell 2>/dev/null || pacman -Qq op-cae
 # ---------------------------------------------------------------- uninstall
 if $UNINSTALL; then
     info "Undoing the Hyprland setup"
-    if [[ -x /usr/bin/op-caelestia ]]; then run /usr/bin/op-caelestia config restore; else warn "op-caelestia is not installed; skipping the Hyprland undo"; fi
+    if [[ -x /usr/bin/op-caelestia ]]; then
+        run /usr/bin/op-caelestia --kill || true
+        run /usr/bin/op-caelestia config restore
+    else
+        warn "op-caelestia is not installed; skipping the shell stop and Hyprland undo"
+    fi
     pkg="$(installed_pkg)"
     if [[ -n "$pkg" ]]; then
         if ask "Remove the package $pkg?" Y; then
@@ -219,8 +224,11 @@ if ! $DRY; then
     if [[ "$resolved" != "/usr/bin/op-caelestia" ]]; then
         warn "PATH resolves \`op-caelestia\` to '${resolved:-nothing}' instead of /usr/bin/op-caelestia."
     fi
-    if [[ ! -d /usr/lib/op-caelestia/qml/Caelestia || ! -d /usr/lib/op-caelestia/qml/M3Shapes ]]; then
-        die "Compiled QML plugin modules (Caelestia / M3Shapes) are missing from /usr/lib/op-caelestia/qml."
+    if [[ ! -d /usr/lib/op-caelestia/qml/Caelestia ]]; then
+        die "Compiled QML plugin module (Caelestia) is missing from /usr/lib/op-caelestia/qml."
+    fi
+    if [[ ! -d /usr/lib/qt6/qml/M3Shapes && ! -d /usr/local/lib/qt6/qml/M3Shapes && ! -d /usr/lib/op-caelestia/qml/M3Shapes ]]; then
+        die "M3Shapes QML module is missing. Install qt6-m3shapes-git from the AUR and re-run ./install.sh."
     fi
     ok "Package, launcher, and QML plugin files verified"
 

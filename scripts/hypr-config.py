@@ -276,7 +276,8 @@ def cmd_apply(args):
             return 0
 
     fmt, main, owned = plan["fmt"], plan["main"], plan["owned"]
-    if owned.exists() and MARK not in owned.read_text(errors="replace").splitlines()[0]:
+    owned_lines = owned.read_text(errors="replace").splitlines() if owned.exists() else []
+    if owned.exists() and (not owned_lines or MARK not in owned_lines[0]):
         print(f"{owned} exists and is not ours; not touching it.", file=sys.stderr)
         return 1
 
@@ -303,6 +304,8 @@ def cmd_apply(args):
         main.write_text(original)
         if str(owned) in created:
             owned.unlink(missing_ok=True)
+        elif (bdir / owned.name).is_file():
+            shutil.copy2(bdir / owned.name, owned)
         return 1
 
     MANIFEST.parent.mkdir(parents=True, exist_ok=True)

@@ -171,7 +171,7 @@ def c_polkit():
     if agents:
         return check("polkit", "Authentication prompts", "ok", "A polkit agent is running")
     has_native = os.path.isfile(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "modules", "polkit", "PolkitModule.qml"))
-    if has_native and procs(lambda a: os.path.basename(a[0]) == "quickshell"):
+    if has_native and procs(lambda a: os.path.basename(a[0]) in ("quickshell", "qs")):
         return check("polkit", "Authentication prompts", "ok", "Built-in shell polkit agent is running")
     msg = "No polkit agent is running, so apps cannot ask for your password (mounting, system settings, some updates)"
     if os.access(POLKIT_AGENT, os.X_OK):
@@ -388,9 +388,12 @@ def c_deps_core():
         if not _has_qml_module(mod, qml_dirs):
             missing.append((mod, pkg, src, reason))
 
-    if not _has_qml_module("Caelestia", qml_dirs) or not _has_qml_module("M3Shapes", qml_dirs):
-        missing.append(("Caelestia/M3Shapes QML plugin", "op-caelestia-shell-git", "plugin",
+    if not _has_qml_module("Caelestia", qml_dirs):
+        missing.append(("Caelestia QML plugin", "op-caelestia-shell-git", "plugin",
                         "Compiled shell plugin missing (build with cmake or reinstall package)"))
+    if not _has_qml_module("M3Shapes", qml_dirs):
+        missing.append(("M3Shapes QML module", "qt6-m3shapes-git", "aur",
+                        "Material 3 shapes QML plugin"))
 
     if shutil.which("fc-list") is not None:
         rc, families_raw, _ = run("fc-list", ":", "family")

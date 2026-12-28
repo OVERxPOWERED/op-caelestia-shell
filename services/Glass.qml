@@ -59,9 +59,19 @@ Singleton {
 
     function apply(): void {
         // Game mode turns blur off on purpose and restores itself through a reload
-        if (GameMode.enabled || !Hypr.usingLua || (isDefault && !touched))
+        if (GameMode.enabled || !Hypr.usingLua)
             return;
         const ns = "caelestia-overview";
+        if (Colours.batteryOpaque) {
+            Hypr.extras.applyOptions({
+                "decoration:active_opacity": 1,
+                "decoration:inactive_opacity": 1
+            });
+            Hypr.extras.batchMessage([`eval hl.layer_rule({ match = { namespace = "${ns}" }, blur = false })`, `eval hl.window_rule({ match = { fullscreen = false }, opacity = "1.00 override" })`, `eval hl.window_rule({ match = { class = "${solidClasses}" }, opacity = "1.00 override" })`]);
+            return;
+        }
+        if (isDefault && !touched)
+            return;
         const op = (effectivePercent / 100).toFixed(2);
         const rules = [`eval hl.layer_rule({ match = { namespace = "${ns}" }, blur = ${overviewBlur} })`, `eval hl.layer_rule({ match = { namespace = "${ns}" }, ignore_alpha = 0.2 })`, `eval hl.window_rule({ match = { fullscreen = false }, opacity = "${op} override" })`,
             // Later rules win, so this must come after the general one; off puts them back
@@ -99,6 +109,19 @@ Singleton {
         }
 
         target: GameMode
+    }
+
+    Connections {
+        function onBatteryOpaqueChanged(): void {
+            if (GameMode.enabled || !Hypr.usingLua)
+                return;
+            if (Colours.batteryOpaque)
+                applyLater.restart();
+            else
+                Hypr.extras.message("reload");
+        }
+
+        target: Colours
     }
 
     IpcHandler {

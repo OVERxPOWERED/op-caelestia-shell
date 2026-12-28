@@ -286,6 +286,15 @@ PageBase {
         ToggleRow {
             Layout.topMargin: Tokens.spacing.extraSmall / 2 - parent.spacing
 
+            text: Tr.tr("Opaque on battery saver")
+            subtext: Tr.tr("Make shell panels and windows solid when unplugged in power saver mode")
+            checked: Tokens.transparency.opaqueOnBattery
+            onToggled: GlobalConfig.appearance.transparency.opaqueOnBattery = checked
+        }
+
+        ToggleRow {
+            Layout.topMargin: Tokens.spacing.extraSmall / 2 - parent.spacing
+
             text: Tr.tr("Dark theme")
             checked: !Colours.light
             onToggled: Colours.setMode(checked ? "dark" : "light")

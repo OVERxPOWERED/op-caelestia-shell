@@ -11,6 +11,7 @@ QtObject {
         { kind: "row", page: 0, sub: 0, label: Tr.tr("Display wallpaper"), subtext: "", section: "", subTitle: Tr.tr("Wallpaper & style"), kw: [] },
         { kind: "row", page: 0, sub: 0, label: Tr.tr("Live wallpaper"), subtext: "", section: "", subTitle: Tr.tr("Wallpaper & style"), kw: [] },
         { kind: "row", page: 0, sub: 0, label: Tr.tr("Transparency"), subtext: "", section: "", subTitle: Tr.tr("Wallpaper & style"), kw: ["blur", "glass", "opacity", "translucent"] },
+        { kind: "row", page: 0, sub: 0, label: Tr.tr("Opaque on battery saver"), subtext: Tr.tr("Make shell panels and windows solid when unplugged in power saver mode"), section: "", subTitle: Tr.tr("Wallpaper & style"), kw: [] },
         { kind: "row", page: 0, sub: 0, label: Tr.tr("Dark theme"), subtext: "", section: "", subTitle: Tr.tr("Wallpaper & style"), kw: ["dark", "dark mode", "light mode", "night mode"] },
         { kind: "page", page: 0, sub: 1, label: Tr.tr("Wallpapers"), subtext: "", section: "", subTitle: Tr.tr("Wallpapers"), kw: [] },
         { kind: "page", page: 0, sub: 4, label: qsTr("Themes"), subtext: "", section: "", subTitle: qsTr("Themes"), kw: [] },

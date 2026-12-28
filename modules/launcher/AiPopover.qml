@@ -64,7 +64,7 @@ Item {
             height: root.height + root.bleed * 2
             visible: false
             live: root.visible
-            sourceItem: root.visible && !GameMode.enabled ? root.backdrop : null
+            sourceItem: root.visible && !GameMode.enabled && Colours.transparency.enabled ? root.backdrop : null
             sourceRect: Qt.rect(root.x - root.bleed, root.y - root.bleed, width, height)
         }
 
@@ -73,7 +73,7 @@ Item {
             y: grab.y
             width: grab.width
             height: grab.height
-            visible: !GameMode.enabled
+            visible: !GameMode.enabled && Colours.transparency.enabled
             source: grab
             autoPaddingEnabled: false
             blurEnabled: true

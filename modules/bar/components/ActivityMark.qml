@@ -53,7 +53,7 @@ Column {
                 value: ring.endless ? 0.2 : root.activity?.progress ?? 0
                 opacity: root.activity?.paused ? 0.5 : 1
 
-                rotation: ring.endless ? Activities.step * 15 : 0
+                rotation: ring.endless && !root.activity?.paused ? Activities.step * 15 : 0
             }
         }
 
@@ -119,7 +119,7 @@ Column {
         visible: text.length > 0 && root.kind !== "open"
         text: root.activity?.label ?? ""
         font: Tokens.font.label.small
-        color: Colours.palette.m3onSurfaceVariant
+        color: root.activity?.tone === "error" && root.kind !== "open" ? Activities.errorColour : Colours.palette.m3onSurfaceVariant
     }
 
     Column {

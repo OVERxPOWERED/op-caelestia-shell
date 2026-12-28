@@ -13,7 +13,10 @@ in Nexus > Look & feel > Extras.
 | Ended | finished or failed | tick for a second, or an exclamation mark for a little longer |
 
 Downloads are found by their `.part` and `.crdownload` files. Only Zen and Firefox write down the full size, and
-only if the server sent it.
+only if the server sent it. If a download fails (detected from the browser's `downloads.json`/`places.sqlite`, or
+when the partial file disappears without finishing), the activity turns red and shows **Failed** instead of staying
+stuck on its last percentage. Paused downloads show **Paused**, and downloads that stop growing without a browser
+state show **Stalled**.
 
 ## Terminal commands (fish)
 

@@ -40,10 +40,22 @@ Singleton {
     readonly property real now: enabled && busy ? Time.date.getTime() / 1000 : 0
     readonly property bool busy: VoiceTyping.inBar || Recorder.running || capture || FocusTimer.active || partials.entries.length > 0 || commands.entries.length > 0 || Object.keys(finished).length > 0
 
-    // key -> { bytes, speed, first }
+    // key -> { bytes, speed, mtime, unchangedSince }
     property var sizes: ({})
-    // key -> finished download, kept for `linger` seconds
+    // key -> finished or failed download, kept for `linger` / `lingerFailed` seconds (unless sticky)
     property var finished: ({})
+    // Partial file -> { state: "failed"|"canceled"|"paused", endTime }
+    property var downloadStates: ({})
+    // Last seen mtime signature of browser places.sqlite (+ -wal) files, to avoid re-copying unchanged DBs
+    property string placesSig: ""
+    // Partial paths that just vanished (or shrunk to a 0-byte placeholder) and await a places.sqlite check
+    property list<string> pendingGone: []
+    // Failed partial downloads dismissed by the user: path -> "bytes:mtime:endTime"
+    property var dismissedDownloads: ({})
+    // Partial file -> startTime in ms, as reported by the browser's downloads.json
+    property var startTimes: ({})
+    // Partial file -> true when the browser wrote an error field into downloads.json
+    property var jsonErrors: ({})
 
     // Command files whose program has taken over the terminal, such as an editor or Claude: nothing to wait for
     property var fullscreen: ({})
@@ -118,19 +130,49 @@ Singleton {
             const s = sizes[f.path];
             const total = totals[f.path] ?? 0;
             const known = s && total >= s.bytes && total > 0;
+            const state = root.downloadStateFor(f.path, s);
+            const key = `download:${f.path}`;
+            if (state === "canceled")
+                continue;
+            if (state === "failed") {
+                const sig = `${s?.bytes ?? 0}:${s?.mtime ?? 0}:${downloadStates[f.path]?.endTime ?? 0}`;
+                if (dismissedDownloads[f.path] === sig)
+                    continue;
+                const detail = !s ? Tr.tr("Download failed") : known ? Tr.tr("Failed · %1 of %2").arg(bytes(s.bytes)).arg(bytes(total)) : Tr.tr("Failed · %1").arg(bytes(s.bytes));
+                out[key] = {
+                    kind: known ? "known" : "ended",
+                    icon: "priority_high",
+                    title: finalName(f.name),
+                    detail: detail,
+                    label: Tr.tr("Failed"),
+                    progress: known ? s.bytes / total : 0,
+                    tone: "error",
+                    sticky: true,
+                    path: f.path,
+                    dismissSig: sig
+                };
+                continue;
+            }
+            const stalled = !!s && state !== "paused" && now > 0 && now - s.unchangedSince >= 20;
+            const paused = state === "paused" || stalled;
             const parts = !s ? [Tr.tr("Starting…")] : [known ? Tr.tr("%1 of %2").arg(bytes(s.bytes)).arg(bytes(total)) : Tr.tr("%1 so far").arg(bytes(s.bytes))];
-            if (s?.speed > 0) {
+            if (state === "paused")
+                parts.unshift(Tr.tr("Paused"));
+            else if (stalled)
+                parts.unshift(Tr.tr("Stalled"));
+            else if (s?.speed > 0) {
                 parts.push(Tr.tr("%1/s").arg(bytes(s.speed)));
                 if (known)
                     parts.push(Tr.tr("%1 left").arg(brief((total - s.bytes) / s.speed)));
             }
-            out[`download:${f.path}`] = {
+            out[key] = {
                 kind: known ? "known" : "unknown",
-                icon: "download",
+                icon: paused ? "pause" : "download",
                 title: finalName(f.name),
                 detail: parts.join(" · "),
                 label: known ? `${Math.floor(s.bytes / total * 100)}%` : "",
-                progress: known ? s.bytes / total : 0
+                progress: known ? s.bytes / total : 0,
+                paused: paused
             };
         }
         for (const key in finished)
@@ -259,7 +301,8 @@ Singleton {
             VoiceTyping.dismissDone();
             return;
         }
-        const file = items[key]?.file;
+        const item = items[key];
+        const file = item?.file;
         if (file) {
             const live = commands.entries.map(e => e.path);
             const next = {
@@ -270,6 +313,10 @@ Singleton {
                     next[old] = true;
             dismissed = next;
             Quickshell.execDetached(["rm", "-f", "--", file]);
+        } else if (item?.sticky && item?.path && item?.dismissSig) {
+            const next = Object.assign({}, dismissedDownloads);
+            next[item.path] = item.dismissSig;
+            dismissedDownloads = next;
         } else if (finished[key]) {
             const next = Object.assign({}, finished);
             delete next[key];
@@ -277,12 +324,113 @@ Singleton {
         }
     }
 
+    function downloadStateFor(path: string, s: var): string {
+        if (jsonErrors[path])
+            return "failed";
+        const meta = downloadStates[path];
+        if (!meta)
+            return "";
+        const startMs = startTimes[path] ?? 0;
+        if (startMs > 0) {
+            if (meta.endTime < startMs)
+                return "";
+        } else if (s && meta.endTime + 2000 < s.mtime * 1000) {
+            return "";
+        }
+        return meta.state;
+    }
+
+    function requestDownloadCheck(force: bool): void {
+        if (checkProc.running)
+            return;
+        const goneNow = [...pendingGone];
+        const paths = [...new Set([...partials.entries.map(e => e.path), ...goneNow])];
+        if (paths.length === 0)
+            return;
+        const dests = paths.map(p => `${root.downloadDir}/${root.finalName(p.split("/").pop())}`);
+        const startSnap = {};
+        const mtimeSnap = {};
+        for (const p of paths) {
+            if (startTimes[p] > 0)
+                startSnap[p] = startTimes[p];
+            if (sizes[p]?.mtime > 0)
+                mtimeSnap[p] = sizes[p].mtime;
+        }
+        checkProc.paths = paths;
+        checkProc.dests = dests;
+        checkProc.gonePaths = goneNow;
+        checkProc.startSnap = startSnap;
+        checkProc.mtimeSnap = mtimeSnap;
+        checkProc.command = ["python3", "-c", `
+import glob, json, os, shutil, sqlite3, sys, tempfile, urllib.parse
+prev_sig = sys.argv[1]
+force = sys.argv[2] == "1"
+dests = set(sys.argv[3:])
+dbs = []
+for pat in ("~/.zen/*/places.sqlite", "~/.config/zen/*/places.sqlite", "~/.mozilla/firefox/*/places.sqlite", "~/.config/mozilla/firefox/*/places.sqlite"):
+    for p in sorted(glob.glob(os.path.expanduser(pat))):
+        try:
+            st = os.stat(p)
+            wal_p = p + "-wal"
+            wal_m = os.stat(wal_p).st_mtime_ns if os.path.exists(wal_p) else 0
+            dbs.append((p, st.st_mtime_ns, wal_m))
+        except OSError:
+            pass
+sig = "|".join(f"{p}:{m}:{wm}" for p, m, wm in dbs) + "||" + json.dumps(sorted(dests))
+if not force and sig == prev_sig:
+    print(json.dumps({"unchanged": True, "sig": sig}))
+    sys.exit(0)
+found = {}
+for p, _, _ in dbs:
+    tmp = tempfile.mkdtemp(prefix="caelestia-dl-")
+    try:
+        dst = os.path.join(tmp, "places.sqlite")
+        shutil.copy2(p, dst)
+        for suf in ("-wal", "-shm"):
+            if os.path.exists(p + suf):
+                shutil.copy2(p + suf, dst + suf)
+        con = sqlite3.connect(dst, timeout=1.0)
+        for uri, meta_raw, _ in con.execute(
+            "SELECT d.content, m.content, m.lastModified "
+            "FROM moz_annos d "
+            "JOIN moz_anno_attributes dn ON d.anno_attribute_id = dn.id AND dn.name = 'downloads/destinationFileURI' "
+            "JOIN moz_annos m ON m.place_id = d.place_id "
+            "JOIN moz_anno_attributes mn ON m.anno_attribute_id = mn.id AND mn.name = 'downloads/metaData' "
+            "ORDER BY m.lastModified DESC"
+        ):
+            dest = urllib.parse.unquote(urllib.parse.urlparse(uri).path)
+            if dest in dests and dest not in found:
+                try:
+                    found[dest] = json.loads(meta_raw)
+                except ValueError:
+                    pass
+        con.close()
+    except (OSError, sqlite3.Error):
+        pass
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+print(json.dumps({"unchanged": False, "sig": sig, "states": found}))
+`, root.placesSig, force ? "1" : "0", ...dests];
+        checkProc.running = true;
+    }
+
     // Zen and Firefox write unfinished downloads to their profile, with the full size if the server sent it
-    function readTotals(json: string, totals: var): void {
+    function readTotals(json: string, totals: var, startTimes: var, jsonErrors: var): void {
         try {
-            for (const d of JSON.parse(json).list ?? [])
-                if (d.target?.partFilePath && d.totalBytes > 0)
-                    totals[d.target.partFilePath] = d.totalBytes;
+            for (const d of JSON.parse(json).list ?? []) {
+                const part = d.target?.partFilePath;
+                if (!part)
+                    continue;
+                if (d.totalBytes > 0)
+                    totals[part] = d.totalBytes;
+                if (d.startTime) {
+                    const ms = Date.parse(d.startTime);
+                    if (!isNaN(ms))
+                        startTimes[part] = ms;
+                }
+                if (d.error)
+                    jsonErrors[part] = true;
+            }
         } catch (e) {
             // Caught in the middle of being written; the next look is a second away
         }
@@ -433,7 +581,7 @@ Singleton {
             const now = Date.now() / 1000;
             for (const key of root.keys) {
                 const item = root.items[key];
-                if (item.kind !== "ended")
+                if (item.kind !== "ended" || item.sticky)
                     continue;
                 // The same Claude session can end several times, each with its own file
                 const id = item.file ?? key;
@@ -457,9 +605,9 @@ Singleton {
             if (sizeProc.running)
                 return;
             const paths = [...new Set([...partials.entries.map(e => e.path), ...Object.keys(root.sizes)])];
-            // For each partial file: its size, or the size of the finished file once it is gone
+            // For each partial file: its size and mtime, or the size of the finished file once it is gone
             sizeProc.command = ["sh", "-c", `while [ $# -gt 0 ]; do
-                    if s=$(stat -c %s -- "$1" 2>/dev/null); then echo "P $s"; elif s=$(stat -c %s -- "$2" 2>/dev/null); then echo "D $s"; else echo "G 0"; fi
+                    if s=$(stat -c '%s %Y' -- "$1" 2>/dev/null); then echo "P $s"; elif s=$(stat -c %s -- "$2" 2>/dev/null); then echo "D $s"; else echo "G 0"; fi
                     shift 2; done
                 for f in ~/.zen/*/downloads.json ~/.config/zen/*/downloads.json ~/.mozilla/firefox/*/downloads.json ~/.config/mozilla/firefox/*/downloads.json; do [ -s "$f" ] && { printf 'J '; tr -d '\\n' < "$f"; echo; }; done; true`, "sh", ...paths.reduce((all, p) => all.concat(p, `${root.downloadDir}/${root.finalName(p.split("/").pop())}`), [])];
             sizeProc.paths = paths;
@@ -474,24 +622,43 @@ Singleton {
 
         stdout: StdioCollector {
             onStreamFinished: {
+                const nowSec = Date.now() / 1000;
                 const next = {};
                 const totals = {};
+                const startTimes = {};
+                const jsonErrors = {};
                 const ended = Object.assign({}, root.finished);
+                const nextStates = Object.assign({}, root.downloadStates);
+                const gone = [];
+                let needCheck = false;
                 text.trim().split("\n").forEach((line, i) => {
                     if (line.startsWith("J ")) {
-                        root.readTotals(line.slice(2), totals);
+                        root.readTotals(line.slice(2), totals, startTimes, jsonErrors);
                         return;
                     }
-                    const [tag, n] = line.split(" ");
+                    const [tag, n, m] = line.split(" ");
                     const path = sizeProc.paths[i];
+                    if (!path)
+                        return;
                     const last = root.sizes[path];
-                    if (tag === "P")
+                    if (tag === "P") {
+                        const bytesVal = Number(n);
+                        const mtimeVal = Number(m) || 0;
+                        const grew = !!last && (bytesVal > last.bytes || mtimeVal > last.mtime);
+                        const unchangedSince = !last || grew ? nowSec : last.unchangedSince;
+                        if (grew)
+                            delete nextStates[path];
                         next[path] = {
-                            bytes: Number(n),
+                            bytes: bytesVal,
+                            mtime: mtimeVal,
+                            unchangedSince: unchangedSince,
                             // Smoothed, or the number jumps around too much to read
-                            speed: last ? Math.max(0, last.speed * 0.6 + (Number(n) - last.bytes) * 0.4) : 0
+                            speed: last ? Math.max(0, last.speed * 0.6 + Math.max(0, bytesVal - last.bytes) * 0.4) : 0
                         };
-                    else if (tag === "D" && Number(n) > 0)
+                        if (nowSec - unchangedSince >= 2)
+                            needCheck = true;
+                    } else if (tag === "D" && Number(n) > 0) {
+                        delete nextStates[path];
                         ended[`download:${path}`] = {
                             icon: "check",
                             title: root.finalName(path.split("/").pop()),
@@ -499,11 +666,117 @@ Singleton {
                             kind: "ended",
                             path: `${root.downloadDir}/${root.finalName(path.split("/").pop())}`
                         };
+                    } else if (last) {
+                        // Partial file disappeared (or left only a 0-byte placeholder): verify with the browser DB
+                        gone.push(path);
+                    }
                 });
+                const live = new Set(Object.keys(next));
+                for (const p in nextStates)
+                    if (!live.has(p) && !gone.includes(p))
+                        delete nextStates[p];
+                const nextDismissed = {};
+                for (const p in root.dismissedDownloads)
+                    if (live.has(p))
+                        nextDismissed[p] = root.dismissedDownloads[p];
                 root.totals = totals;
+                root.startTimes = startTimes;
+                root.jsonErrors = jsonErrors;
                 root.sizes = next;
+                root.downloadStates = nextStates;
+                root.dismissedDownloads = nextDismissed;
                 if (Object.keys(ended).length !== Object.keys(root.finished).length)
                     root.finished = ended;
+                if (gone.length > 0) {
+                    root.pendingGone = [...new Set([...root.pendingGone, ...gone])];
+                    root.requestDownloadCheck(true);
+                } else if (needCheck) {
+                    root.requestDownloadCheck(false);
+                }
+            }
+        }
+    }
+
+    Process {
+        id: checkProc
+
+        property list<string> paths
+        property list<string> dests
+        property list<string> gonePaths
+        property var startSnap: ({})
+        property var mtimeSnap: ({})
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const checkedGone = new Set(checkProc.gonePaths);
+                const remainingGone = root.pendingGone.filter(p => !checkedGone.has(p));
+                root.pendingGone = remainingGone;
+
+                let parsed;
+                try {
+                    parsed = JSON.parse(text.trim());
+                } catch (e) {
+                    if (remainingGone.length > 0)
+                        root.requestDownloadCheck(true);
+                    return;
+                }
+                root.placesSig = parsed.sig ?? root.placesSig;
+                const nextStates = Object.assign({}, root.downloadStates);
+                const ended = Object.assign({}, root.finished);
+                let endedChanged = false;
+                const states = parsed.states ?? {};
+                const mapState = n => n === 2 ? "failed" : n === 3 ? "canceled" : n === 4 ? "paused" : n === 1 ? "done" : "";
+
+                if (!parsed.unchanged) {
+                    for (let i = 0; i < checkProc.paths.length; i++) {
+                        const path = checkProc.paths[i];
+                        const dest = checkProc.dests[i];
+                        const meta = states[dest];
+                        if (checkedGone.has(path) || !meta)
+                            continue;
+                        const label = mapState(meta.state);
+                        if (label === "failed" || label === "canceled" || label === "paused")
+                            nextStates[path] = {
+                                state: label,
+                                endTime: Number(meta.endTime) || 0
+                            };
+                        else
+                            delete nextStates[path];
+                    }
+                    root.downloadStates = nextStates;
+                }
+
+                for (let i = 0; i < checkProc.paths.length; i++) {
+                    const path = checkProc.paths[i];
+                    if (!checkedGone.has(path))
+                        continue;
+                    const dest = checkProc.dests[i];
+                    const meta = states[dest];
+                    const endTime = Number(meta?.endTime) || 0;
+                    const startMs = checkProc.startSnap[path] ?? 0;
+                    const mtimeSec = checkProc.mtimeSnap[path] ?? 0;
+                    const fresh = meta && (startMs > 0 ? endTime >= startMs : (mtimeSec === 0 || endTime + 2000 >= mtimeSec * 1000));
+                    const label = fresh ? mapState(meta.state) : "";
+                    // Only suppress the failure badge if the browser explicitly reports this attempt finished or canceled
+                    if (label !== "done" && label !== "canceled") {
+                        ended[`download:${path}`] = {
+                            icon: "priority_high",
+                            title: root.finalName(path.split("/").pop()),
+                            detail: Tr.tr("Download failed"),
+                            kind: "ended",
+                            tone: "error",
+                            path: dest
+                        };
+                        endedChanged = true;
+                    }
+                    delete nextStates[path];
+                }
+                if (checkedGone.size > 0)
+                    root.downloadStates = nextStates;
+                if (endedChanged)
+                    root.finished = ended;
+                if (remainingGone.length > 0)
+                    root.requestDownloadCheck(true);
             }
         }
     }

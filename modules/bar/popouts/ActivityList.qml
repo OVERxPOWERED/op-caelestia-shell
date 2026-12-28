@@ -28,6 +28,7 @@ ColumnLayout {
             readonly property var activity: Activities.items[modelData]
             readonly property string kind: modelData.split(":")[0]
             readonly property bool ended: activity?.kind === "ended"
+            readonly property bool failed: activity?.tone === "error" && kind !== "recording" && kind !== "capture"
             // A coding agent or a command: the button leads to its terminal
             readonly property bool terminal: !!activity?.pid && !ended
 
@@ -43,7 +44,7 @@ ColumnLayout {
                     text: row.activity?.title ?? ""
                     textFormat: Text.PlainText
                     font: Tokens.font.body.builders.small.weight(Font.DemiBold).build()
-                    color: row.ended && row.activity?.tone === "error" ? Activities.errorColour : Colours.palette.m3onSurface
+                    color: row.failed ? Activities.errorColour : Colours.palette.m3onSurface
                     elide: Text.ElideMiddle
                 }
 
@@ -71,7 +72,7 @@ ColumnLayout {
                         width: parent.width * Math.max(0, row.activity?.progress ?? 0)
                         height: parent.height
                         radius: 2
-                        color: Colours.palette.m3primary
+                        color: row.failed ? Activities.errorColour : Colours.palette.m3primary
                     }
                 }
             }
@@ -98,8 +99,15 @@ ColumnLayout {
             }
 
             IconButton {
+                visible: row.kind === "download" && row.failed && !!row.activity?.sticky
+                icon: "folder_open"
+                type: IconButton.Tonal
+                onClicked: Quickshell.execDetached(["xdg-open", Activities.downloadDir])
+            }
+
+            IconButton {
                 visible: row.kind !== "capture" && row.kind !== "voice"
-                icon: row.terminal ? "arrow_outward" : row.ended ? (row.kind === "download" ? "folder_open" : "close") : row.kind === "recording" ? "stop" : row.kind === "focus" ? (FocusTimer.running ? "pause" : "play_arrow") : "folder_open"
+                icon: row.terminal ? "arrow_outward" : row.kind === "download" && row.failed && row.activity?.sticky ? "close" : row.ended ? (row.kind === "download" ? "folder_open" : "close") : row.kind === "recording" ? "stop" : row.kind === "focus" ? (FocusTimer.running ? "pause" : "play_arrow") : "folder_open"
                 type: row.activity?.kind === "ask" ? IconButton.Filled : IconButton.Tonal
                 onClicked: {
                     if (row.terminal)
@@ -108,6 +116,8 @@ ColumnLayout {
                         Recorder.stop();
                     else if (row.kind === "focus")
                         FocusTimer.toggle();
+                    else if (row.kind === "download" && row.failed && row.activity?.sticky)
+                        Activities.dismiss(row.modelData);
                     else if (row.kind === "download")
                         Quickshell.execDetached(["xdg-open", Activities.downloadDir]);
                     else

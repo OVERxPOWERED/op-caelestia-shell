@@ -435,7 +435,41 @@ Singleton {
         root.knownApps = result;
     }
 
+    property string _lastBellValue: ""
+
+    function setBellSound(value: string): void {
+        _lastBellValue = value;
+        Hypr.extras.message(Hypr.usingLua
+            ? `eval hl.config({ misc = { bell_sound = ${JSON.stringify(value)} } })`
+            : `keyword misc:bell_sound ${value}`);
+    }
+
+    function syncBellMute(reapply = false): void {
+        if (props.dnd) {
+            if (!props.bellMuted) {
+                if (Hypr.options["misc:bell_sound"] === undefined)
+                    return;
+                const current = _lastBellValue || Hypr.options["misc:bell_sound"];
+                const currentStr = String(current);
+                if (!currentStr || currentStr === "none")
+                    return;
+                props.savedBellSound = currentStr;
+                props.bellMuted = true;
+                setBellSound("none");
+            } else if (reapply) {
+                setBellSound("none");
+            }
+        } else if (props.bellMuted) {
+            const restore = props.savedBellSound || "default";
+            props.bellMuted = false;
+            props.savedBellSound = "";
+            setBellSound(restore);
+        }
+    }
+
     onDndChanged: {
+        syncBellMute();
+
         if (!GlobalConfig.utilities.toasts.dndChanged)
             return;
 
@@ -444,6 +478,8 @@ Singleton {
         else
             Toaster.toast(Tr.tr("Do not disturb disabled"), Tr.tr("Popup notifications are now enabled"), "do_not_disturb_off");
     }
+
+    Component.onCompleted: syncBellMute(true)
 
     onListChanged: {
         if (loaded)
@@ -509,8 +545,29 @@ Singleton {
         id: props
 
         property bool dnd
+        property bool bellMuted
+        property string savedBellSound
 
         reloadableId: "notifs"
+    }
+
+    Connections {
+        function onConfigReloaded(): void {
+            root._lastBellValue = "";
+            if (props.dnd)
+                root.syncBellMute(true);
+        }
+
+        target: Hypr
+    }
+
+    Connections {
+        function onOptionsChanged(): void {
+            if (props.dnd && !props.bellMuted)
+                root.syncBellMute();
+        }
+
+        target: Hypr.extras
     }
 
     NotificationServer {

@@ -38,7 +38,7 @@ Singleton {
 
     readonly property bool enabled: Features.liveActivities
     readonly property real now: enabled && busy ? Time.date.getTime() / 1000 : 0
-    readonly property bool busy: VoiceTyping.inBar || Recorder.running || capture || FocusTimer.active || partials.entries.length > 0 || commands.entries.length > 0 || Object.keys(finished).length > 0
+    readonly property bool busy: VoiceTyping.inBar || Recorder.running || FocusTimer.active || partials.entries.length > 0 || commands.entries.length > 0 || Object.keys(finished).length > 0
 
     // key -> { bytes, speed, mtime, unchangedSince }
     property var sizes: ({})
@@ -63,8 +63,6 @@ Singleton {
     readonly property var tookOver: ({})
     // Files of ended activities that are being deleted, so they can go before the disk has caught up
     property var dismissed: ({})
-    // A recording made with wf-recorder, which the shell does not control: { start }
-    property var capture: null
 
     // Partial file -> full size, as far as the browser wrote it down
     property var totals: ({})
@@ -97,19 +95,9 @@ Singleton {
                 kind: "open",
                 icon: "videocam",
                 title: Recorder.paused ? Tr.tr("Recording paused") : Tr.tr("Recording the screen"),
-                detail: duration(Recorder.elapsed),
+                detail: Recorder.backend === "wf-recorder" ? Tr.tr("%1 with wf-recorder").arg(duration(Recorder.elapsed)) : duration(Recorder.elapsed),
                 label: duration(Recorder.elapsed),
                 paused: Recorder.paused,
-                tone: "error"
-            };
-
-        if (capture)
-            out.capture = {
-                kind: "open",
-                icon: "videocam",
-                title: Tr.tr("Recording the screen"),
-                detail: Tr.tr("%1 with wf-recorder").arg(duration(now - capture.start)),
-                label: duration(now - capture.start),
                 tone: "error"
             };
 
@@ -493,38 +481,7 @@ print(json.dumps({"unchanged": False, "sig": sig, "states": found}))
         interval: Recorder.running ? 1000 : 5000
         running: root.enabled
         repeat: true
-        onTriggered: {
-            Recorder.check();
-            captureProc.running = true;
-        }
-    }
-
-    // Hyprland says so when a program starts or stops filming the screen
-    Connections {
-        function onRawEvent(event: HyprlandEvent): void {
-            if (event.name === "screencast")
-                captureProc.running = true;
-        }
-
-        target: Hyprland
-        enabled: root.enabled
-    }
-
-    Process {
-        id: captureProc
-
-        command: ["sh", "-c", 'p=$(pidof -s wf-recorder) && ps -o etimes= -p "$p"']
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const age = text.trim();
-                if (!age)
-                    root.capture = null;
-                else if (!root.capture)
-                    root.capture = {
-                        start: Date.now() / 1000 - Number(age)
-                    };
-            }
-        }
+        onTriggered: Recorder.check()
     }
 
     // Programs that take over the terminal switch it to raw input. Builds and the like do not

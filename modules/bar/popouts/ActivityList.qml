@@ -28,7 +28,7 @@ ColumnLayout {
             readonly property var activity: Activities.items[modelData]
             readonly property string kind: modelData.split(":")[0]
             readonly property bool ended: activity?.kind === "ended"
-            readonly property bool failed: activity?.tone === "error" && kind !== "recording" && kind !== "capture"
+            readonly property bool failed: activity?.tone === "error" && kind !== "recording"
             // A coding agent or a command: the button leads to its terminal
             readonly property bool terminal: !!activity?.pid && !ended
 
@@ -106,7 +106,7 @@ ColumnLayout {
             }
 
             IconButton {
-                visible: row.kind !== "capture" && row.kind !== "voice"
+                visible: row.kind !== "voice"
                 icon: row.terminal ? "arrow_outward" : row.kind === "download" && row.failed && row.activity?.sticky ? "close" : row.ended ? (row.kind === "download" ? "folder_open" : "close") : row.kind === "recording" ? "stop" : row.kind === "focus" ? (FocusTimer.running ? "pause" : "play_arrow") : "folder_open"
                 type: row.activity?.kind === "ask" ? IconButton.Filled : IconButton.Tonal
                 onClicked: {

@@ -260,6 +260,7 @@ StyledRect {
                 spacing: Tokens.spacing.extraSmall
 
                 IconButton {
+                    visible: Recorder.canPause
                     shapeMorph: true
                     isRound: true
                     label.animate: true

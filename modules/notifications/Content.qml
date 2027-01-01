@@ -146,7 +146,21 @@ Item {
         required property NotifData modelData
         required property int index
         readonly property alias nonAnimHeight: notif.nonAnimHeight
+        // ListView clears modelData while delayRemove plays the exit animation;
+        // keep the last NotifData so bindings stay valid until destruction.
+        readonly property NotifData activeData: modelData ?? lastData
+        property NotifData lastData: null
         property int idx
+
+        Component.onCompleted: {
+            if (modelData)
+                lastData = modelData;
+        }
+
+        onModelDataChanged: {
+            if (modelData)
+                lastData = modelData;
+        }
 
         onIndexChanged: {
             if (index !== -1)
@@ -207,7 +221,7 @@ Item {
             Notification {
                 id: notif
 
-                modelData: wrapper.modelData
+                modelData: wrapper.activeData
                 implicitWidth: root.implicitWidth - root.padding - root.clampedPadding
             }
         }
